@@ -10,7 +10,7 @@ const getLayer=id=>available.find(x=>x.id===id)||available[0];
 function ImageryThumbnail({id}) {
  const [failed,setFailed]=useState(false);
  if(failed)return <div className="imagery-unavailable">Vista previa no disponible</div>;
- return <img loading="lazy" fetchPriority="low" decoding="async" alt="" src={imageUrl(id,[-128000,4577000,-125000,4579000],180,120)} onError={()=>setFailed(true)}/>;
+ return <img loading="lazy" fetchPriority="low" decoding="async" alt="" src={`/imagery-thumbnails/${id}.png`} onError={()=>setFailed(true)}/>;
 }
 export default function ImageryExplorer({map,open,onClose,settings=DEFAULT_IMAGERY,onChange,parcels=[],historicalActive=false,historicalDate,historicalOpacity=1,huso,onHusoRequired}) {
  const config={...DEFAULT_IMAGERY,...settings};
@@ -119,7 +119,7 @@ export default function ImageryExplorer({map,open,onClose,settings=DEFAULT_IMAGE
     </button>)}</div>
     <div className="imagery-status" role="status">{Object.entries(status).map(([side,message])=><div key={side}>{config.compare?(side==='left'?'Izquierda: ':'Derecha: '):''}{message}</div>)}</div>
     <button onClick={()=>{const b=getLayer(config[chosen]).bounds;if(b)map.fitBounds(b,{padding:[40,40]});}}>Ver ámbito de la capa</button>
-    <small>Las campañas pueden tener cobertura parcial y distinta resolución. Miniaturas de referencia de la región de Murcia.</small>
+    <small>Las campañas pueden tener cobertura parcial y distinta resolución. Miniaturas de referencia de cada capa.</small>
     <strong>Captura del visor · Sin georreferenciación</strong>
     <small>Imagen para consultar, imprimir o compartir.</small>
     <div className="imagery-download"><button disabled={exporting||!config.enabled} onClick={()=>download('png')}>↓ Captura PNG</button><button disabled={exporting||!config.enabled} onClick={()=>download('pdf')}>↓ Captura PDF</button><span>{exporting?'Preparando…':''}</span></div>
