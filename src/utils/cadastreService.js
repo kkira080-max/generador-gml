@@ -1,5 +1,5 @@
-import proj4 from 'proj4';
-import { transformToWGS84, roundRings } from './geoUtils.js';
+import { queryCadastre } from './cadastreQuery.js';
+import { transformToWGS84 } from './geoUtils.js';
 
 /**
  * Computes polygon area in m² for UTM coordinates using the Shoelace formula.
@@ -22,52 +22,7 @@ function computeAreaUTM(rings) {
  * @param {String} epsg - The EPSG code (e.g., '25830').
  * @returns {Promise<Array>} List of parcels found.
  */
-export const fetchParcelsByBbox = async (bbox, epsg) => {
-  // Since we are now requesting the target UTM EPSG directly from WFS (e.g. EPSG:25830),
-  // we can pass the UTM BBox directly without converting to EPSG:4258 first.
-  // WFS 2.0.0 with Projected CRS (like EPSG:25830) expects Easting/Northing order:
-  // [minX, minY, maxX, maxY]
-  const geoBbox = [bbox[0], bbox[1], bbox[2], bbox[3]];
-
-  const isBrowser = typeof window !== 'undefined';
-  const baseUrl = isBrowser ? '/catastro/' : 'http://ovc.catastro.meh.es/';
-  
-  // Directly request the UTM projection the user selected (e.g., EPSG:25830)
-  const targetEpsg = epsg.startsWith('EPSG:') ? epsg : `EPSG:${epsg}`;
-  
-  const url = `${baseUrl}INSPIRE/wfsCP.aspx?` +
-    `SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=cp:CadastralParcel&` +
-    `SRSNAME=${targetEpsg}&BBOX=${geoBbox[0]},${geoBbox[1]},${geoBbox[2]},${geoBbox[3]}` +
-    `&OUTPUTFORMAT=application/gml+xml; version=3.2`;
-
-  console.log("Fetching from Catastro Proxy URL:", url);
-
-  try {
-    const response = await fetch(url);
-    console.log("Catastro Response Status:", response.status, response.statusText);
-    
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error("Catastro error response text:", errorText);
-      throw new Error(`Error en Catastro (HTTP ${response.status}): ${response.statusText}`);
-    }
-    
-    const text = await response.text();
-    // Check if the response is actually an XML exception
-    if (text.includes('ExceptionReport') || text.includes('ServiceException')) {
-      console.error("Catastro WFS Exception Detail:", text);
-      throw new Error('El servicio del Catastro ha devuelto un error interno o de parámetros.');
-    }
-
-    return parseWfsGml(text, epsg);
-  } catch (error) {
-    console.error('CRITICAL: Cadastre Fetch Error:', error);
-    if (error.message.includes('Failed to fetch')) {
-      throw new Error(`No se pudo conectar con el Proxy del servidor. Detalle: ${error.message}`);
-    }
-    throw error;
-  }
-};
+export const fetchParcelsByBbox = (bbox, epsg) => queryCadastre(bbox, epsg, parseWfsGml);
 
 /**
  * Minimal parser for the GML returned by the Cadastre WFS.
@@ -216,6 +171,7 @@ const parseWfsGml = (xmlString, huso) => {
       );
 
       results.push({
+        cadastralId: feature.getAttributeNS('http://www.opengis.net/gml/3.2', 'id') || ref,
         id: `cadastre-${ref}-${i}`,
         name: ref,
         label: label,

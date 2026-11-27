@@ -1,0 +1,670 @@
+[
+  {
+    "id": "chs-0",
+    "name": "Ruiz de Alda 1929-30",
+    "year": 1929,
+    "group": "Históricas",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_RuizdeAlda/MapServer",
+    "attribution": "CHS · Ruiz de Alda 1929-30",
+    "bounds": [
+      [
+        35.930584278524876,
+        -4.306335710280651
+      ],
+      [
+        39.38704851123972,
+        0.263784694036588
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "iderm1945",
+    "name": "Orto 1945 (IDERM)",
+    "year": 1945,
+    "group": "Históricas",
+    "type": "wms",
+    "endpoint": "https://ortofotos-gis.carm.es/geoserver/ORTOFOTOS/wms",
+    "wmsLayer": "1945-USAF",
+    "bounds": [
+      [
+        37.37471123941872,
+        -2.3966543518060353
+      ],
+      [
+        38.72006852202125,
+        -0.6539710098211127
+      ]
+    ],
+    "enabled": true,
+    "attribution": "IDERM / CARM · Orto 1945 (IDERM)"
+  },
+  {
+    "id": "iderm1956",
+    "name": "Vuelo Americano 1956 (IDERM)",
+    "year": 1956,
+    "group": "Históricas",
+    "type": "wms",
+    "endpoint": "https://ortofotos-gis.carm.es/geoserver/ORTOFOTOS/wms",
+    "wmsLayer": "1956-USAF",
+    "bounds": [
+      [
+        37.34971371024645,
+        -2.361772423977484
+      ],
+      [
+        38.79860917548681,
+        -0.6079115189916611
+      ]
+    ],
+    "enabled": true,
+    "attribution": "IDERM / CARM · Vuelo Americano 1956 (IDERM)"
+  },
+  {
+    "id": "chs-2",
+    "name": "Vuelo Geofasa 1969",
+    "year": 1969,
+    "group": "Históricas",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_GEOFASA_1969/MapServer",
+    "attribution": "CHS · Vuelo Geofasa 1969",
+    "bounds": [
+      [
+        36.918888127729794,
+        -3.4632519114837828
+      ],
+      [
+        39.46950887883444,
+        0.22343030810035802
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-riegos1976",
+    "name": "RiegosToran1976 · Planos de riego (CHS)",
+    "year": 1976,
+    "group": "Históricas",
+    "enabled": true,
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_InfraRiegos1976/MapServer",
+    "arcgisLayers": "show:0",
+    "attribution": "CHS · InfraestrRiegosToran1976",
+    "bounds": [
+      [
+        37.94401350992462,
+        -1.7348455235762699
+      ],
+      [
+        38.25810702046774,
+        -0.6401923457422608
+      ]
+    ]
+  },
+  {
+    "id": "chs-3",
+    "name": "Interministerial 1977",
+    "year": 1977,
+    "group": "Históricas",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_OrtoInterministerial1977/MapServer",
+    "attribution": "CHS · Interministerial 1977",
+    "bounds": [
+      [
+        37.16846108148373,
+        -2.858075207695555
+      ],
+      [
+        39.14587891567808,
+        -0.14890980621519895
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "iderm1981",
+    "name": "Orto 1981 (IDERM)",
+    "year": 1981,
+    "group": "Históricas",
+    "type": "wms",
+    "endpoint": "https://ortofotos-gis.carm.es/geoserver/ORTOFOTOS/wms",
+    "wmsLayer": "1981_CARM",
+    "bounds": [
+      [
+        37.337733038406704,
+        -2.3615352237435427
+      ],
+      [
+        38.80582062056225,
+        -0.6076705874582162
+      ]
+    ],
+    "enabled": true,
+    "attribution": "IDERM / CARM · Orto 1981 (IDERM)"
+  },
+  {
+    "id": "chs-19",
+    "name": "Landsat 1984",
+    "year": 1984,
+    "group": "Satélite",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_LANDSAT19840611/MapServer",
+    "attribution": "CHS · Landsat 1984",
+    "bounds": [
+      [
+        37.244755144462026,
+        -2.7422173289688736
+      ],
+      [
+        38.976074606403,
+        -0.46923873031485747
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-4",
+    "name": "Orto 1987",
+    "year": 1987,
+    "group": "Históricas",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_ORTO_1987/MapServer",
+    "attribution": "CHS · Orto 1987",
+    "bounds": [
+      [
+        37.244755144462026,
+        -2.7422173289688736
+      ],
+      [
+        38.976074606403,
+        -0.46923873031485747
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-20",
+    "name": "Landsat 1990",
+    "year": 1990,
+    "group": "Satélite",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_LANDSAT19900922/MapServer",
+    "attribution": "CHS · Landsat 1990",
+    "bounds": [
+      [
+        37.244755144462026,
+        -2.7422173289688736
+      ],
+      [
+        38.976074606403,
+        -0.46923873031485747
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-21",
+    "name": "Landsat 1995",
+    "year": 1995,
+    "group": "Satélite",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_LANDSAT19950718/MapServer",
+    "attribution": "CHS · Landsat 1995",
+    "bounds": [
+      [
+        37.244755144462026,
+        -2.7422173289688736
+      ],
+      [
+        38.976074606403,
+        -0.46923873031485747
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-5",
+    "name": "OLEÍCOLA 1997",
+    "year": 1997,
+    "group": "Históricas",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_OLEICOLA97/MapServer",
+    "attribution": "CHS · OLEÍCOLA 1997",
+    "bounds": [
+      [
+        37.244755144462026,
+        -2.7422173289688736
+      ],
+      [
+        38.976074606403,
+        -0.46923873031485747
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-6",
+    "name": "Orto 1999",
+    "year": 1999,
+    "group": "Históricas",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_MURCIA99/MapServer",
+    "attribution": "CHS · Orto 1999",
+    "bounds": [
+      [
+        37.17394579305607,
+        -3.1847295573659955
+      ],
+      [
+        38.9820793970329,
+        -0.2292998546753829
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-7",
+    "name": "FEGA 2002",
+    "year": 2002,
+    "group": "Históricas",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_FEGA_2002/MapServer",
+    "attribution": "CHS · FEGA 2002",
+    "bounds": [
+      [
+        37.244755144462026,
+        -2.7422173289688736
+      ],
+      [
+        38.97902005304653,
+        -0.6088212105433992
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-8",
+    "name": "PNOA 2004",
+    "year": 2004,
+    "group": "PNOA",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_PNOA2004/MapServer",
+    "attribution": "CHS · PNOA 2004",
+    "bounds": [
+      [
+        37.244755144462026,
+        -2.7422173289688736
+      ],
+      [
+        38.976074606403,
+        -0.46923873031485747
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-22",
+    "name": "SPOT 2005",
+    "year": 2005,
+    "group": "Satélite",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_SPOT2005/MapServer",
+    "attribution": "CHS · SPOT 2005",
+    "bounds": [
+      [
+        37.244755144462026,
+        -2.7422173289688736
+      ],
+      [
+        38.976074606403,
+        -0.46923873031485747
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "iderm2006",
+    "name": "Spot Murcia 2006 (IDERM)",
+    "year": 2006,
+    "group": "Históricas",
+    "enabled": false,
+    "reason": "Servicio IDERM pendiente de disponibilidad y verificación",
+    "attribution": "IDERM / IMIDA"
+  },
+  {
+    "id": "chs-9",
+    "name": "PNOA 2007",
+    "year": 2007,
+    "group": "PNOA",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_PNOA2007/MapServer",
+    "attribution": "CHS · PNOA 2007",
+    "bounds": [
+      [
+        37.244755144462026,
+        -2.7422173289688736
+      ],
+      [
+        38.976074606403,
+        -0.46923873031485747
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-23",
+    "name": "SPOT 2008",
+    "year": 2008,
+    "group": "Satélite",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_SPOT2008/MapServer",
+    "attribution": "CHS · SPOT 2008",
+    "bounds": [
+      [
+        37.244755144462026,
+        -2.7422173289688736
+      ],
+      [
+        38.976074606403,
+        -0.46923873031485747
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-10",
+    "name": "PNOA 2009-2011",
+    "year": 2009,
+    "group": "PNOA",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_PNOA_09_11/MapServer",
+    "attribution": "CHS · PNOA 2009-2011",
+    "bounds": [
+      [
+        37.16846108148373,
+        -2.858075207695555
+      ],
+      [
+        38.979838236190346,
+        -0.15493976074360263
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-11",
+    "name": "PNOA 2012-2013",
+    "year": 2012,
+    "group": "PNOA",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_PNOA_12_13/MapServer",
+    "attribution": "CHS · PNOA 2012-2013",
+    "bounds": [
+      [
+        37.16891138354445,
+        -2.8577364476153755
+      ],
+      [
+        38.97968049366487,
+        -0.14848248205232606
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-24",
+    "name": "SPOT 2012",
+    "year": 2012,
+    "group": "Satélite",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_SPOT2012/MapServer",
+    "attribution": "CHS · SPOT 2012",
+    "bounds": [
+      [
+        37.01078090568496,
+        -3.27821812517044
+      ],
+      [
+        39.11956974136885,
+        -0.22817005897046191
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-12",
+    "name": "PNOA 2016 (Murcia)",
+    "year": 2016,
+    "group": "PNOA",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_PNOA2016/MapServer",
+    "attribution": "CHS · PNOA 2016 (Murcia)",
+    "bounds": [
+      [
+        37.16891138354445,
+        -2.8577364476153755
+      ],
+      [
+        38.98708028989044,
+        -0.46909918284157653
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-25",
+    "name": "SENTINEL Enero 2016",
+    "year": 2016,
+    "group": "Satélite",
+    "endpoint": "https://www.chsegura.es/server/rest/services/SENTINEL/VISOR_PUBLICO_ETRS89_v5_SENTINEL20160112/MapServer",
+    "attribution": "CHS · SENTINEL Enero 2016",
+    "bounds": [
+      [
+        36.95913946127309,
+        -2.9989805676061505
+      ],
+      [
+        39.69519858097904,
+        0.6135535450831697
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-13",
+    "name": "PNOA 2017 (C. Valenciana)",
+    "year": 2017,
+    "group": "PNOA",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_PNOA2017/MapServer",
+    "attribution": "CHS · PNOA 2017 (C. Valenciana)",
+    "bounds": [
+      [
+        37.83813637748425,
+        -1.1207787193731833
+      ],
+      [
+        38.656709254125424,
+        -0.3439225023870348
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-14",
+    "name": "PNOA 2018 (C.Valenc/C.L.M.)",
+    "year": 2018,
+    "group": "PNOA",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_PNOA2018/MapServer",
+    "attribution": "CHS · PNOA 2018 (C.Valenc/C.L.M.)",
+    "bounds": [
+      [
+        38.02126864798951,
+        -2.6905621529454313
+      ],
+      [
+        39.07941290845368,
+        -0.9242486937647088
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-26",
+    "name": "SENTINEL Agosto 2018",
+    "year": 2018,
+    "group": "Satélite",
+    "endpoint": "https://www.chsegura.es/server/rest/services/SENTINEL/VISOR_PUBLICO_ETRS89_v5_SENTINEL_201808/MapServer",
+    "attribution": "CHS · SENTINEL Agosto 2018",
+    "bounds": [
+      [
+        36.957881094777285,
+        -3.0002246556924903
+      ],
+      [
+        39.125770420362024,
+        0.5831187110814959
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-15",
+    "name": "PNOA 2019 (Murcia/Andalucía)",
+    "year": 2019,
+    "group": "PNOA",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_PNOA2019/MapServer",
+    "attribution": "CHS · PNOA 2019 (Murcia/Andalucía)",
+    "bounds": [
+      [
+        37.170172279477015,
+        -2.8568329529741887
+      ],
+      [
+        38.76152761969731,
+        -0.6082776723935494
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-16",
+    "name": "PNOA 2021 (C.Valenc/C.L.M.)",
+    "year": 2021,
+    "group": "PNOA",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_PNOA2021/MapServer",
+    "attribution": "CHS · PNOA 2021 (C.Valenc/C.L.M.)",
+    "bounds": [
+      [
+        37.852337209699556,
+        -2.567141344760619
+      ],
+      [
+        38.98445147593896,
+        -0.40685801240878156
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-27",
+    "name": "SENTINEL Septiembre 2021",
+    "year": 2021,
+    "group": "Satélite",
+    "endpoint": "https://www.chsegura.es/server/rest/services/SENTINEL/VISOR_PUBLICO_ETRS89_V5_SENTINEL20210912/MapServer",
+    "attribution": "CHS · SENTINEL Septiembre 2021",
+    "bounds": [
+      [
+        36.957790949838014,
+        -3.000224655427681
+      ],
+      [
+        39.69402949171049,
+        0.6124769182094814
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-17",
+    "name": "PNOA 2022 (Murcia/Andalucía)",
+    "year": 2022,
+    "group": "PNOA",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_PNOA2022/MapServer",
+    "attribution": "CHS · PNOA 2022 (Murcia/Andalucía)",
+    "bounds": [
+      [
+        37.2344040903265,
+        -2.77407564076283
+      ],
+      [
+        38.76152761862695,
+        -0.6082776738340484
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "chs-18",
+    "name": "PNOA 2024-2025",
+    "year": 2024,
+    "group": "PNOA",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_PNOA2025/MapServer",
+    "attribution": "CHS · PNOA 2024-2025",
+    "bounds": [
+      [
+        37.171164919248405,
+        -2.8577322230499385
+      ],
+      [
+        38.987374914506624,
+        -0.4827106460206172
+      ]
+    ],
+    "enabled": true
+  },
+  {
+    "id": "mtn",
+    "name": "Mapa Topográfico Nacional",
+    "group": "Topografía y relieve",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_MTN_Iberpix/MapServer",
+    "enabled": true,
+    "attribution": "CHS · IGN/CNIG",
+    "bounds": [
+      [
+        36,
+        -4
+      ],
+      [
+        40.5,
+        1
+      ]
+    ]
+  },
+  {
+    "id": "base",
+    "name": "Mapa Base (CHS)",
+    "group": "Topografía y relieve",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_raster_base/MapServer",
+    "enabled": true,
+    "attribution": "CHS · IGN/CNIG",
+    "bounds": [
+      [
+        36,
+        -4
+      ],
+      [
+        40.5,
+        1
+      ]
+    ]
+  },
+  {
+    "id": "relieve",
+    "name": "Rel. sombreado (Lidar 5m CNIG)",
+    "group": "Topografía y relieve",
+    "endpoint": "https://www.chsegura.es/server/rest/services/VISOR_CHSIC3/VISOR_PUBLICO_ETRS89_v5_relieve_base/MapServer",
+    "enabled": true,
+    "attribution": "CHS · IGN/CNIG",
+    "bounds": [
+      [
+        36,
+        -4
+      ],
+      [
+        40.5,
+        1
+      ]
+    ]
+  },
+  {
+    "id": "idermtopo",
+    "name": "Topográfico Murcia (IDERM)",
+    "year": null,
+    "group": "Topografía y relieve",
+    "enabled": false,
+    "reason": "Servicio IDERM pendiente de disponibilidad y verificación",
+    "attribution": "IDERM / IMIDA"
+  }
+]

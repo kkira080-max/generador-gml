@@ -1,4 +1,5 @@
 import * as turf from '@turf/turf';
+import { AREA_EPSILON_M2, VALIDATION_ENGINE } from './validationPolicy.js';
 import { calculatePolygonArea } from './geoUtils.js';
 
 /**
@@ -8,11 +9,8 @@ import { calculatePolygonArea } from './geoUtils.js';
  * correctly replaces a set of cadastral reference parcels without leaving gaps (huecos)
  * or encroaching on neighboring space (solapes).
  * 
- * Following Spanish Cadastre (SEC) standards.
+ * Local geometric comparison; not a reproduction of the official SEC decision engine.
  */
-
-const SLIVER_AREA_TOLERANCE_SQM = 1.0; // Ignore sub-1m² overlaps when finding affected parcels
-const MATCH_TOLERANCE_M = 0.05; // 5 cm linear tolerance for vertex shifts between WFS and DXF
 
 /**
  * Performs the IVGA validation check.
@@ -65,9 +63,9 @@ export const performIvgaCheck = (proposedParcels, referenceParcels) => {
         const intersection = turf.intersect(turf.featureCollection([proposedFeatures[i], proposedFeatures[j]]));
         if (intersection) {
           const area = calculateFeatureArea(intersection);
-          if (area > 0.05) { 
+          if (area > AREA_EPSILON_M2) {
              reportGeometries.internalOverlaps.push(intersection);
-             internalOverlaps.push(`Solape interno de ${area.toFixed(2)} m².`);
+             internalOverlaps.push(`Solape interno de ${area.toFixed(6)} m².`);
           }
         }
       }
@@ -89,13 +87,12 @@ export const performIvgaCheck = (proposedParcels, referenceParcels) => {
       return feature;
     });
     
-    // Filter reference features to ONLY those that are actually affected (> 1 m² overlap)
-    // This allows for tiny neighbor touches caused by BBox padding.
+    // Infer affected references from intersections above numerical noise.
     const affectedReferenceFeatures = referenceFeatures.filter(refFeat => {
         const intersection = turf.intersect(turf.featureCollection([refFeat, proposedUnion]));
         if (!intersection) return false;
         const intersectionArea = calculateFeatureArea(intersection);
-        return intersectionArea > SLIVER_AREA_TOLERANCE_SQM;
+        return intersectionArea > AREA_EPSILON_M2;
     });
 
     if (affectedReferenceFeatures.length === 0) {
@@ -112,75 +109,52 @@ export const performIvgaCheck = (proposedParcels, referenceParcels) => {
     // Any remaining 'holes' inside the union will still exist, but we mainly care about the outer hull and the solid geometry.
 
     // 5. Detect Gaps & Encroachments Based on Perimeters
-    // We achieve this geometry comparison using buffered differences.
+    // Direct differences: no buffering or snapping.
     let gaps = null;
     let gapArea = 0;
     
     let encroachments = null;
     let encroachmentArea = 0;
 
-    let proposedBuffered, referenceBuffered;
-    
-    try {
-        proposedBuffered = turf.buffer(proposedUnion, MATCH_TOLERANCE_M, { units: 'meters' });
-        referenceBuffered = turf.buffer(referenceUnion, MATCH_TOLERANCE_M, { units: 'meters' });
-        
-        // HUECOS: Catastro area not covered by Proposal
-        gaps = turf.difference(turf.featureCollection([referenceUnion, proposedBuffered]));
-        gapArea = gaps ? calculateFeatureArea(gaps) : 0;
-        
-        // SOLAPES: Proposal area falling outside Catastro
-        encroachments = turf.difference(turf.featureCollection([proposedUnion, referenceBuffered]));
-        encroachmentArea = encroachments ? calculateFeatureArea(encroachments) : 0;
-        
-    } catch (e) { 
-        console.warn("Buffer operation failed, falling back to direct diff:", e);
-        gaps = turf.difference(turf.featureCollection([referenceUnion, proposedUnion]));
-        gapArea = gaps ? calculateFeatureArea(gaps) : 0;
-        
-        encroachments = turf.difference(turf.featureCollection([proposedUnion, referenceUnion]));
-        encroachmentArea = encroachments ? calculateFeatureArea(encroachments) : 0;
-    }
-    
+    gaps = turf.difference(turf.featureCollection([referenceUnion, proposedUnion]));
+    gapArea = gaps ? calculateFeatureArea(gaps) : 0;
+    encroachments = turf.difference(turf.featureCollection([proposedUnion, referenceUnion]));
+    encroachmentArea = encroachments ? calculateFeatureArea(encroachments) : 0;
+
     // Evaluate perimeter differences
-    if (gapArea > SLIVER_AREA_TOLERANCE_SQM) {
-        errors.push({ type: 'HUECO', message: `El perímetro exterior deja huecos en la cartografía catastral (${gapArea.toFixed(2)} m²).` });
+    if (gapArea > AREA_EPSILON_M2) {
+        errors.push({ type: 'HUECO', message: `El perímetro exterior deja huecos en la cartografía catastral (${gapArea.toFixed(6)} m²).` });
         reportGeometries.gaps = gaps;
     }
     
-    if (encroachmentArea > SLIVER_AREA_TOLERANCE_SQM) {
-        errors.push({ type: 'SOLAPE', message: `El perímetro exterior invade espacio fuera de las parcelas de referencia (${encroachmentArea.toFixed(2)} m²).` });
+    if (encroachmentArea > AREA_EPSILON_M2) {
+        errors.push({ type: 'SOLAPE', message: `El perímetro exterior invade espacio fuera de las parcelas de referencia (${encroachmentArea.toFixed(6)} m²).` });
         reportGeometries.encroachments = encroachments;
     }
 
-    // Include internal overlaps as info/warning if they exist, but DO NOT fail validation
-    if (internalOverlaps.length > 0 && errors.length === 0) {
-        // Just add to report without triggering `isValid = false` logic inside Catastro terms if we can handle warnings
-    }
+    // Internal overlaps are discrepancies even when the outer union matches.
+    internalOverlaps.forEach(message => errors.push({ type: 'SOLAPE_INTERNO', message }));
 
     // 6. Results Summary
     const totalProposedArea = calculateFeatureArea(proposedUnion);
     const totalReferenceArea = calculateFeatureArea(referenceUnion);
     
-    // According to Cadastre, a validation is positive if the proposed area is essentially
-    // identical to the affected area, AND there are no gaps/encroachments.
+    // Numerical comparison only; this is not an official acceptance tolerance.
     const areaDifference = Math.abs(totalProposedArea - totalReferenceArea);
-    
-    // We increase area tolerance to match typical Catastro precision rounding limits for moderate sizes
-    // e.g. 0.5% of total area or 5 m², whichever is larger, but since this is exact perimeter check 
-    // let's allow up to 2.5 m² of rounding discrepancy over the whole block.
-    const isAreaMatched = areaDifference <= 5.0; 
+    const isAreaMatched = areaDifference <= AREA_EPSILON_M2;
     
     const isValid = errors.length === 0;
     const isPositive = isValid && isAreaMatched;
 
     return {
       success: true,
+      engineVersion: VALIDATION_ENGINE,
+      numericalEpsilonM2: AREA_EPSILON_M2,
       summary: {
         totalProposedArea,
         totalReferenceArea,
-        gapArea: gapArea > SLIVER_AREA_TOLERANCE_SQM ? gapArea : 0,
-        encroachmentArea: encroachmentArea > SLIVER_AREA_TOLERANCE_SQM ? encroachmentArea : 0,
+        gapArea,
+        encroachmentArea,
         isValid,
         isPositive,
         errors: errors

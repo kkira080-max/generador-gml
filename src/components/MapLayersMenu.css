@@ -1,0 +1,7 @@
+.map-layers-menu .leaflet-control-layers {
+ float:none;margin:0;border:0;background:transparent;color:var(--text-primary);
+ box-shadow:none;padding:0;width:100%;font:inherit;
+}
+.map-layers-menu .leaflet-control-layers label {display:block;padding:7px 0;cursor:pointer;color:var(--text-primary);}
+.map-layers-menu .leaflet-control-layers input {width:auto;margin-right:7px;accent-color:var(--accent-primary);}
+.map-layers-menu .leaflet-control-layers-separator {border-color:var(--border-color);}

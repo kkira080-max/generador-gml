@@ -1,3 +1,4 @@
+import { AREA_EPSILON_M2, VALIDATION_ENGINE } from './validationPolicy.js';
 import proj4 from 'proj4';
 import * as turf from '@turf/turf';
 
@@ -28,7 +29,7 @@ proj4.defs('EPSG:4258', '+proj=longlat +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +no_d
 export const transformFromWGS84 = (coords, targetEpsg) => {
   const epsg = targetEpsg.startsWith('EPSG:') ? targetEpsg : `EPSG:${targetEpsg}`;
   if (!proj4.defs(epsg)) {
-    console.warn(`Projection ${epsg} not found, defaulting to EPSG:25830`);
+    throw new Error(`Sistema de referencia no soportado: ${epsg}. Selecciona un EPSG compatible.`);
   }
   const toProj = proj4.defs(epsg) ? epsg : 'EPSG:25830';
   return coords.map(coord => proj4('EPSG:4326', toProj, [coord[0], coord[1]]));
@@ -43,7 +44,7 @@ export const transformFromWGS84 = (coords, targetEpsg) => {
 export const transformToWGS84 = (coords, sourceEpsg) => {
   const epsg = sourceEpsg.startsWith('EPSG:') ? sourceEpsg : `EPSG:${sourceEpsg}`;
   if (!proj4.defs(epsg)) {
-    console.warn(`Projection ${epsg} not found, defaulting to EPSG:25830`);
+    throw new Error(`Sistema de referencia no soportado: ${epsg}. Selecciona un EPSG compatible.`);
   }
   const fromProj = proj4.defs(epsg) ? epsg : 'EPSG:25830';
   return coords.map(coord => proj4(fromProj, 'EPSG:4326', [coord[0], coord[1]]));
@@ -63,7 +64,8 @@ export const calculatePolygonArea = (ring) => {
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const p1 = ring[i];
     const p2 = ring[j];
-    area += (p2[0] + p1[0]) * (p2[1] - p1[1]);
+    // Translate near the origin to retain precision for tiny UTM slivers.
+    area += (p2[0] + p1[0] - 2 * ring[0][0]) * (p2[1] - p1[1]);
   }
   return Math.abs(area) / 2;
 };
@@ -249,7 +251,7 @@ const calculateMultiPolygonArea = (multiPoly) => {
  * Performs a macro-validation by comparing the outer perimeter of all user parcels
  * against the outer perimeter of the official cadastral parcels in that area.
  * Uses exact UTM coordinates (originalCoords) and robust 2D polygon clipping 
- * to achieve Cadastral millimeter precision.
+ * for a local diagnostic, without claiming the official decision algorithm.
  * @param {Array} userParcels - Array of user parcel objects (must have .originalCoords)
  * @param {Array} officialParcels - Array of official cadastral parcel objects (must have .originalCoords)
  * @returns {Object} Validation result { isValid, userArea, officialArea, diffArea, overlapPercent }
@@ -263,15 +265,13 @@ export const preValidateMacro = (userParcels, officialParcels) => {
   }
 
   try {
-    // 1. Extract UTM Polygons and ROUND perfectly to 3 decimal places (millimeters)
-    // Esto es crucial para que el motor booleano no detecte falsos huecos por el "ruido matemático"
-    // de los decimales flotantes del AutoCAD vs los del servidor del Catastro.
+    // Compare original UTM coordinates without rounding, buffering or snapping.
     const userPolys = userParcels
-      .map(p => roundRings(p.originalCoords, 3))
+      .map(p => p.originalCoords)
       .filter(c => c && c.length > 0);
 
     const officialPolys = officialParcels
-      .map(p => roundRings(p.originalCoords, 3))
+      .map(p => p.originalCoords)
       .filter(c => c && c.length > 0);
 
     if (userPolys.length === 0) return { isValid: false, message: "Parcelas de usuario sin coordenadas." };
@@ -280,33 +280,22 @@ export const preValidateMacro = (userParcels, officialParcels) => {
     // 2. Union all user parcels to get the Macro-User-Perimeter
     const userMacro = polygonClipping.union(...userPolys);
 
-    // 3. Identificador de Parcelas Objetivo (El algoritmo definitivo)
-    // Al no introducir manualmente la Referencia Catastral, la App debe adivinar matemáticamente
-    // qué parcelas oficiales son el "Objetivo" a modificar, y cuáles son "Vecinos Inocentes".
-    // Regla de Oro:
-    // - Si el dibujo del usuario cae predominantemente (> 30%) dentro de una parcela oficial, esa parcela es Objetivo.
-    // - Si el dibujo del usuario engulle casi toda (> 80%) la parcela oficial, esa parcela es Objetivo (Agrupaciones).
-    // - Si el solape no cumple ninguna, es una INVASIÓN ILEGAL a un vecino.
-
-    // El BBox gigante descargará cientos de parcelas.
-    const involvedOfficialPolys = officialPolys.filter(oPoly => {
-      try {
-        const inter = polygonClipping.intersection(userMacro, oPoly);
-        const interArea = calculateMultiPolygonArea(inter);
-        if (interArea < 0.1) return false; // Ruido puro
-
-        const oPolyArea = calculateMultiPolygonArea(oPoly);
-        const userArea = calculateMultiPolygonArea(userMacro);
-
-        const coveredOfUser = interArea / userArea;
-        const coveredOfOfficial = interArea / oPolyArea;
-
-        // Es Target si el DXF dedica al menos el 30% de su propia área a pisar esta parcela oficial,
-        // O si pisa más del 80% del área de la parcela oficial.
-        return coveredOfUser >= 0.30 || coveredOfOfficial >= 0.80;
-      } catch (e) {
-        return false;
-      }
+    // Include every reference with a measurable intersection. A small affected
+    // portion is not permission to discard its remaining area.
+    const affectedParcels = [];
+    const involvedOfficialPolys = officialPolys.filter((oPoly, i) => {
+      const inter = polygonClipping.intersection(userMacro, oPoly);
+      const coveredArea = calculateMultiPolygonArea(inter);
+      if (coveredArea <= AREA_EPSILON_M2) return false;
+      const remaining = polygonClipping.difference(oPoly, userMacro);
+      const remainingArea = calculateMultiPolygonArea(remaining);
+      affectedParcels.push({
+        id: officialParcels[i].id, reference: officialParcels[i].name,
+        coveredArea, remainingArea,
+        coverage: remainingArea <= AREA_EPSILON_M2 ? 'total' : 'partial',
+        remaining,
+      });
+      return true;
     });
 
     if (involvedOfficialPolys.length === 0) {
@@ -324,46 +313,28 @@ export const preValidateMacro = (userParcels, officialParcels) => {
     const userArea = calculateMultiPolygonArea(userMacro);
     const officialArea = calculateMultiPolygonArea(officialMacro);
 
-    // 6. Análisis Estricto tipo Catastro (Ingeniería Inversa IVGA)
-    // El Catastro es implacable: busca "Invasiones" (Solapes sobre parcelas no involucradas)
-    // y "Huecos" (Gaps dejados sin cubrir del conjunto original).
     const intersection = polygonClipping.intersection(userMacro, officialMacro);
     const intersectionArea = calculateMultiPolygonArea(intersection);
-
-    // Un "Hueco" es el área oficial que te has dejado sin rellenar con tu nuevo diseño.
-    // Un "Solape/Invasión" es el área nueva que se sale de los límites oficiales afectados.
-    const gapArea = Math.abs(officialArea - intersectionArea);
-    const overlapInvasionArea = Math.abs(userArea - intersectionArea);
-
-    // La tolerancia del Catastro suele estar rondando los pocos decímetros cuadrados (0.01 - 0.1 m2)
-    // Las Tolerancias Catastrales Oficiales (Identidad Gráfica)
-    // Permiten un margen de error relativo por desplazamientos milimétricos en el CAD.
-    // Típicamente el margen permitido en área ronda un 0.2% - 0.5% por pequeños desplazamientos de vértices permitidos.
-    const toleranceMargin = officialArea * 0.002; // 0.2% del área total afectada
-    const baseTolerance = 1.5; // Mínimo 1.5 m2 para permitir micro-solapes técnicos en todos los casos
-
-    const TOLERANCE_M2 = Math.max(baseTolerance, toleranceMargin);
-
-    // CRÍTICO: Según solicitud del usuario, CUALQUIER merma/hueco o invasión por encima
-    // de la tolerancia oficial debe dar un resultado NEGATIVO en la interfaz.
-    const isValid = gapArea <= TOLERANCE_M2 && overlapInvasionArea <= TOLERANCE_M2;
-
-    let message = "";
-    if (isValid) {
-      if (gapArea > 0.01 || overlapInvasionArea > 0.01) {
-        message = `POSITIVO: Coincidencia geométrica correcta (con ajuste técnico).`;
-      } else {
-        message = "POSITIVO: El contorno exterior coincide exactamente con la cartografía oficial.";
-      }
-    } else {
-      if (overlapInvasionArea > TOLERANCE_M2) {
-        message = `NEGATIVO: Existe una INVASIÓN (solape a terceros) fuera del límite catastral oficial.`;
-      } else if (gapArea > TOLERANCE_M2) {
-        message = `NEGATIVO: Topología respetada, pero existe una **Disminución de Cabida o Hueco (Merma)** respecto al área catastral original. El Catastro te pedirá justificar por qué la parcela merma.`;
-      } else {
-        message = `NEGATIVO: La geometría del conjunto no encaja con la planimetría oficial.`;
+    const gaps = polygonClipping.difference(officialMacro, userMacro);
+    const invasions = polygonClipping.difference(userMacro, officialMacro);
+    const gapArea = calculateMultiPolygonArea(gaps);
+    const overlapInvasionArea = calculateMultiPolygonArea(invasions);
+    const internalOverlaps = [];
+    for (let i = 0; i < userPolys.length; i++) {
+      for (let j = i + 1; j < userPolys.length; j++) {
+        const geometry = polygonClipping.intersection(userPolys[i], userPolys[j]);
+        const area = calculateMultiPolygonArea(geometry);
+        if (area > AREA_EPSILON_M2) internalOverlaps.push({
+          parcels: [userParcels[i].name, userParcels[j].name], area, geometry,
+        });
       }
     }
+    const internalOverlapArea = internalOverlaps.length
+      ? calculateMultiPolygonArea(polygonClipping.union(...internalOverlaps.map(p => p.geometry))) : 0;
+    const isValid = gapArea <= AREA_EPSILON_M2 && overlapInvasionArea <= AREA_EPSILON_M2 && internalOverlapArea <= AREA_EPSILON_M2;
+    const message = isValid
+      ? 'Sin discrepancias detectadas en la comparación local estricta.'
+      : `Discrepancias locales: huecos ${gapArea.toFixed(6)} m²; invasiones ${overlapInvasionArea.toFixed(6)} m²; solapes internos ${internalOverlapArea.toFixed(6)} m².`;
 
     // Calculate a matching percentage just for the UI
     const overlapUser = (intersectionArea / userArea) * 100;
@@ -380,7 +351,14 @@ export const preValidateMacro = (userParcels, officialParcels) => {
       overlapPercent,
       message,
       gapArea,
-      overlapInvasionArea
+      overlapInvasionArea,
+      internalOverlapArea,
+      internalOverlaps,
+      geometries: { gaps, invasions },
+      engineVersion: VALIDATION_ENGINE,
+      numericalEpsilonM2: AREA_EPSILON_M2,
+      referenceSelection: "all-intersections",
+      affectedParcels,
     };
 
   } catch (error) {

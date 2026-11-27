@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schema targetNamespace="http://www.opengis.net/ows/1.1" 
+xmlns:ows="http://www.opengis.net/ows/1.1" 
+xmlns="http://www.w3.org/2001/XMLSchema" 
+elementFormDefault="qualified" version="1.1.0.3" xml:lang="en">
+	<annotation>
+		<appinfo>owsAll.xsd</appinfo>
+		<documentation>This XML Schema Document includes and imports, directly and indirectly, all the XML Schemas defined by the OWS Common Implemetation Specification.
+		
+		OWS is an OGC Standard.
+		Copyright (c) 2006,2010 Open Geospatial Consortium.
+		To obtain additional rights of use, visit http://www.opengeospatial.org/legal/ .
+		</documentation>
+	</annotation>
+	<!-- ==============================================================
+		includes and imports
+	============================================================== -->
+	<include schemaLocation="aa69c4003762637decd5081a.xsd"/>
+	<include schemaLocation="9376b64aafc899ab2d10a822.xsd"/>
+	<include schemaLocation="4b2744a643105b80a4c53e89.xsd"/>
+	<include schemaLocation="43706e085036c5289ba39f1b.xsd"/>
+	<include schemaLocation="8f58807504881f73b770ea4d.xsd"/>
+</schema>

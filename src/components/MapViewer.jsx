@@ -10,8 +10,12 @@ import iconShadow from 'leaflet/dist/images/marker-shadow.png';
 import { calculatePolygonArea, calculatePerimeter, transformFromWGS84, closeRing } from '../utils/geoUtils';
 import { fetchRcByCoordinates } from '../utils/cadastreService';
 import { showToast } from '../utils/toast';
+import { escapeXml } from '../utils/xml';
 import * as turf from '@turf/turf';
 import MapTools from './MapTools';
+import { parcelLabelPoint } from '../utils/parcelLabel';
+import ImageryExplorer from './ImageryExplorer';
+import MapOverview from './MapOverview';
 
 let DefaultIcon = L.icon({
   iconUrl: icon,
@@ -24,6 +28,9 @@ const SPAIN_CENTER = [40.463667, -3.74922];
 const DEFAULT_ZOOM = 6;
 
 export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDrawingCreated, adjustmentSession, onGeometryEdited, huso,
+  imageryOpen, onImageryClose, imagerySettings, onImageryChange, onOpenImagery,
+  initialView,
+  onViewChange,
   flyToTarget,
   selectedParcelId,
   onSelectParcel,
@@ -38,13 +45,15 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
 }) {
   const mapRef = useRef(null);
   const mapInstance = useRef(null);
+  const [imageryMap, setImageryMap] = useState(null);
+  const [layersControl, setLayersControl] = useState(null);
   const [isLocating, setIsLocating] = useState(false);
   const locationLayerRef = useRef(null);
   const featuresLayer = useRef(null);
   const adjustmentLayers = useRef(new L.LayerGroup());
   const prevAdjustmentSession = useRef(adjustmentSession);
   const husoRef = useRef(huso);
-  const prevParcelsLength = useRef(parcels.length);
+  const prevParcelsLength = useRef(initialView ? parcels.length : 0);
   const historicalLayerRef = useRef(null);
   const mainCatastroLayerRef = useRef(null);
 
@@ -110,7 +119,7 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
   };
 
   const handleToolChange = (tool) => {
-    if ((tool === 'coordinates' || tool === 'go_to_cadastre' || tool === 'go_to_ortofotos') && !huso) {
+    if ((tool === 'coordinates' || tool === 'go_to_cadastre' || tool === 'go_to_ortofotos' || tool === 'go_to_registro') && !huso) {
       if (onHusoRequired) onHusoRequired();
       return;
     }
@@ -125,7 +134,11 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
       zoomDelta: 1,
       maxZoom: 24,
       wheelPxPerZoomLevel: 60
-    }).setView([40.4168, -3.7038], 6);
+    }).setView(initialView?.center || [40.4168, -3.7038], initialView?.zoom ?? 6);
+    initialMap.on('moveend', () => {
+      const center = initialMap.getCenter();
+      onViewChange?.({ center: [center.lat, center.lng], zoom: initialMap.getZoom() });
+    });
 
     const defaultLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors',
@@ -179,7 +192,11 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
     });
 
     const cadLayer = L.layerGroup([]);
+    const cadastralPane = initialMap.createPane('cadastral-overlay');
+    cadastralPane.style.zIndex = 350;
+    cadastralPane.style.pointerEvents = 'none';
     const catastroLayer = L.tileLayer.wms('https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx', {
+      pane: 'cadastral-overlay',
       layers: 'catastro',
       format: 'image/png',
       transparent: true,
@@ -290,7 +307,9 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
     new utmControl({ position: 'bottomleft' }).addTo(initialMap);
 
     // 3. Layer Control - positioned last to appear at the end of the flex-row
-    L.control.layers(baseMaps, overlayMaps, { position: 'bottomleft' }).addTo(initialMap);
+    const layerSelector = L.control.layers(baseMaps, overlayMaps, { collapsed: false }).addTo(initialMap);
+    layerSelector.getContainer().remove();
+    setLayersControl(layerSelector);
 
     const onMouseMove = (e) => {
       const { lat, lng } = e.latlng;
@@ -313,7 +332,7 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
 
     // Coordinate and Cadastre tool click handler
     const onMapClick = async (e) => {
-      if (activeToolRef.current === 'coordinates' || activeToolRef.current === 'go_to_cadastre' || activeToolRef.current === 'go_to_ortofotos') {
+      if (activeToolRef.current === 'coordinates' || activeToolRef.current === 'go_to_cadastre' || activeToolRef.current === 'go_to_ortofotos' || activeToolRef.current === 'go_to_registro') {
         const { lat, lng } = e.latlng;
         const epsgCode = `EPSG:${husoRef.current || '25830'}`;
         try {
@@ -332,6 +351,23 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
              
              if (rc) {
                  const url = `https://www1.sedecatastro.gob.es/Cartografia/mapa.aspx?refcat=${rc}`;
+                 window.open(url, '_blank');
+             } else {
+                 showToast("No se ha detectado ninguna parcela del Catastro en las coordenadas indicadas. Intenta hacer clic un poco más al interior de la parcela.", "error");
+             }
+             return;
+          }
+
+          if (activeToolRef.current === 'go_to_registro') {
+             if (!husoRef.current) {
+                 if (onHusoRequired) onHusoRequired();
+                 return;
+             }
+
+             const rc = await fetchRcByCoordinates(utm[0], utm[1], epsgCode);
+             
+             if (rc) {
+                 const url = `https://geoportal.registradores.org/geoportal/rfc/${rc}`;
                  window.open(url, '_blank');
              } else {
                  showToast("No se ha detectado ninguna parcela del Catastro en las coordenadas indicadas. Intenta hacer clic un poco más al interior de la parcela.", "error");
@@ -449,6 +485,7 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
     });
 
     mapInstance.current = initialMap;
+    setImageryMap(initialMap);
     featuresLayer.current = L.featureGroup().addTo(initialMap);
     adjustmentLayers.current.addTo(initialMap);
 
@@ -485,6 +522,7 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
 
       const geojson = L.geoJSON(p.geometry, {
         style: () => {
+          if (p.id === 'ivga-unregistered-land') return {color:'#ff2020',weight:4,fillColor:'#ff2020',fillOpacity:0.65,opacity:1,className:'unregistered-land-highlight'};
           if (isOverlapWarning) return { className: 'overlap-highlight-svg', color: '#f59e0b', weight: 3, fillOpacity: 0.4 };
           if (isSpecialType) return { className: parcelClassName };
           
@@ -537,7 +575,7 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
 
         const defaultTooltip = `
           <div class="custom-tooltip">
-            <div class="value-name">${p.name || 'Sin nombre'}</div>
+            <div class="value-name">${escapeXml(p.name || 'Sin nombre')}</div>
             <div class="value-detail">Área: <strong>${areaStr}</strong></div>
             <div class="value-detail">Perímetro: <strong>${perimeterStr}</strong></div>
             <div class="value-detail">Vértices: <strong>${vertexCount}</strong></div>
@@ -567,7 +605,7 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
         if (!isSpecialOrCadastre && onSelectParcel) {
           layer.on('click', (e) => {
             L.DomEvent.stopPropagation(e);
-            onSelectParcel(p);
+            onSelectParcel(p, {fromMap:true});
           });
           layer.getElement && (layer.options.cursor = 'pointer');
         }
@@ -644,6 +682,14 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
       });
 
       geojson.addTo(layerGroup);
+      if (!isSpecialType && layerGroup === featuresLayer.current && p.name) {
+        const position = parcelLabelPoint(p.geometry);
+        if (!position) return;
+        const content = document.createElement('span');
+        content.textContent = p.name;
+        L.tooltip({ permanent: true, direction: 'center', className: `parcel-name-label${p.id === selectedParcelId ? ' parcel-name-selected' : ''}`, interactive: false, opacity: 1 })
+          .setLatLng([position[1], position[0]]).setContent(content).addTo(layerGroup);
+      }
     };
 
     const PALETTE = [
@@ -663,7 +709,7 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
     try {
       parcels.forEach((p, idx) => {
         // Only enable editing for regular parcels (not overlaps/reference layers)
-        const isRegularParcel = !p.properties || (p.properties.type !== 'overlap_warning');
+        const isRegularParcel = !p.properties?.type;
         const isReference = p.isCadastre || p.isDxf;
         
         let color = '#3388ff';
@@ -743,11 +789,26 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
   useEffect(() => {
     if (!mapInstance.current || !flyToTarget) return;
 
+    if (flyToTarget.bounds?.length) {
+      const map = mapInstance.current;
+      // Keep the affected area in the visible map, left of the sidebar.
+      const width = map.getSize().x;
+      map.stop();
+      map.flyToBounds(L.latLngBounds(flyToTarget.bounds), {
+        paddingTopLeft: [45,45], paddingBottomRight: [width>700?410:45,45],
+        maxZoom:flyToTarget.parcelId?19:22, duration:flyToTarget.parcelId?0.35:1.2,
+      });
+      return;
+    }
+
     const { lat, lng, label } = flyToTarget;
     const currentZoom = mapInstance.current.getZoom();
     // Maintain current zoom level, but ensure it's at least 14 for context
     const targetZoom = Math.max(currentZoom, 14);
     mapInstance.current.flyTo([lat, lng], targetZoom, { duration: 1.5 });
+
+    // Parcels already have a permanent name label and selection highlight.
+    if (flyToTarget.parcelId) return;
 
     const marker = L.marker([lat, lng])
       .addTo(mapInstance.current)
@@ -790,6 +851,7 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
 
       if (!historicalLayerRef.current) {
         historicalLayerRef.current = L.tileLayer.wms('https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx?layer=history', {
+          pane: 'cadastral-overlay',
           layers: 'catastro',
           format: 'image/png',
           transparent: true,
@@ -831,6 +893,27 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
     }
   }, [isHistoricalLayerActive, historicalDate, historicalOpacity]);
 
+  useEffect(()=>{
+    if(activeTool!=='go_to_google_maps'||!mapInstance.current)return;
+    const map=mapInstance.current,container=map.getContainer(),cursor=container.style.cursor;
+    container.style.cursor='crosshair';
+    let start=null;
+    const pointerDown=event=>{start=[event.clientX,event.clientY];};
+    const cancel=()=>{activeToolRef.current=null;setActiveTool(null);};
+    const click=event=>{
+      if(event.target.closest('.leaflet-control'))return;
+      event.preventDefault();event.stopImmediatePropagation();
+      if(start&&Math.hypot(event.clientX-start[0],event.clientY-start[1])>5)return;
+      const {lat,lng}=map.mouseEventToLatLng(event);
+      const url='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(`${lat},${lng}`);
+      window.open(url,'_blank','noopener,noreferrer');
+      cancel();
+    };
+    const key=event=>{if(event.key==='Escape')cancel();};
+    container.addEventListener('pointerdown',pointerDown,true);container.addEventListener('click',click,true);window.addEventListener('keydown',key);
+    return ()=>{container.style.cursor=cursor;container.removeEventListener('pointerdown',pointerDown,true);container.removeEventListener('click',click,true);window.removeEventListener('keydown',key);};
+  },[activeTool]);
+
   const formatDateDisplay = (dateStr) => {
     if (!dateStr) return '';
     try {
@@ -854,7 +937,7 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
       map.pm.enableDraw('Line', { finishOn: 'dblclick' });
     } else if (activeTool === 'area') {
       map.pm.enableDraw('Polygon', { finishOn: 'dblclick' });
-    } else if (activeTool === 'coordinates' || activeTool === 'go_to_cadastre') {
+    } else if (activeTool === 'coordinates' || activeTool === 'go_to_cadastre' || activeTool === 'go_to_ortofotos' || activeTool === 'go_to_registro') {
       // Handled by the click listener
     }
 
@@ -899,8 +982,10 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
   }, []);
 
   return (
-    <div style={{ height: '100%', width: '100%', position: 'relative' }}>
+    <div className="map-workspace" style={{ height: '100%', width: '100%', position: 'relative' }}>
       <div ref={mapRef} style={{ height: '100%', width: '100%', zIndex: 1, position: 'relative' }}></div>
+      <MapOverview map={imageryMap}/>
+      <ImageryExplorer huso={huso} onHusoRequired={onHusoRequired} map={imageryMap} open={imageryOpen} onClose={onImageryClose} settings={imagerySettings} onChange={onImageryChange} parcels={parcels} historicalActive={isHistoricalLayerActive} historicalDate={historicalDate} historicalOpacity={historicalOpacity} />
       
 
 
@@ -916,6 +1001,8 @@ export default function MapViewer({ parcels, expandedParcelIds = new Set(), onDr
       )}
       
       <MapTools 
+        layersControl={layersControl}
+        onOpenImagery={onOpenImagery}
         activeTool={activeTool}
         onToolChange={handleToolChange}
         measurements={measurements}

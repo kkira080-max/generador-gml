@@ -1,9 +1,15 @@
-import { transformToWGS84, calculatePolygonArea, closeRing } from './geoUtils';
+import { transformToWGS84, calculatePolygonArea, closeRing } from './geoUtils.js';
 
-export const parseGML = async (file) => {
+export const parseGML = async (file, defaultEpsg = '') => {
   const text = await file.text();
   const parser = new DOMParser();
   const xmlDoc = parser.parseFromString(text, "text/xml");
+  if (xmlDoc.getElementsByTagName('parsererror').length) throw new Error('El GML contiene XML mal formado.');
+  if (Array.from(xmlDoc.getElementsByTagNameNS('*', 'posList')).some(node => {
+    let parent = node;
+    while (parent?.getAttribute) { const dimension = parent.getAttribute('srsDimension'); if (dimension) return dimension !== '2'; parent = parent.parentNode; }
+    return false;
+  })) throw new Error('Este lector admite coordenadas GML de dos dimensiones (X/Y).');
 
   const parcels = [];
 
@@ -62,7 +68,10 @@ export const parseGML = async (file) => {
       };
     } else {
       const gmlId = parcelElement.getAttribute("gml:id") || parcelElement.getAttribute("id");
-      if (gmlId && gmlId.includes(".CP.")) {
+      const label = parcelElement.getElementsByTagNameNS('*', 'label')[0]?.textContent?.trim();
+      if (label) {
+        baseName = label;
+      } else if (gmlId && gmlId.includes(".CP.")) {
         baseName = gmlId.split(".CP.")[1];
       } else {
         const labelElem = parcelElement.getElementsByTagNameNS("*", "label")[0] || parcelElement.getElementsByTagNameNS("*", "nationalCadastralReference")[0] || parcelElement.getElementsByTagNameNS("*", "localId")[0];
@@ -74,7 +83,7 @@ export const parseGML = async (file) => {
       }
     }
 
-    let epsgCode = "25830"; // default
+    let epsgCode = defaultEpsg;
 
     // Find coordinate system
     const multiSurfaceNode = parcelElement.getElementsByTagNameNS("*", "MultiSurface")[0];
@@ -82,7 +91,9 @@ export const parseGML = async (file) => {
     const envelopeNode = parcelElement.getElementsByTagNameNS("*", "Envelope")[0];
 
     // Check in order of likelihood
-    const possibleNodes = [multiSurfaceNode, surfaceNode, envelopeNode, parcelElement].filter(Boolean);
+    const possibleNodes = [multiSurfaceNode, surfaceNode, envelopeNode,
+      parcelElement.getElementsByTagNameNS('*', 'Polygon')[0], parcelElement,
+      xmlDoc.getElementsByTagNameNS('*', 'Envelope')[0], rootElement].filter(Boolean);
 
     for (const node of possibleNodes) {
       const srsName = node.getAttribute("srsName");
@@ -95,6 +106,8 @@ export const parseGML = async (file) => {
       }
     }
 
+    if (!epsgCode) throw new Error(`El archivo ${file.name} no indica su sistema de referencia. Selecciona el EPSG correcto y vuelve a importarlo.`);
+
     // Find ALL geometry containers inside this parcel
     let patches = [
       ...Array.from(parcelElement.getElementsByTagNameNS("*", "PolygonPatch")),
@@ -102,18 +115,22 @@ export const parseGML = async (file) => {
       ...Array.from(xmlDoc.getElementsByTagNameNS("*", "surfaceMember"))
     ].filter(el => {
       // Ensure the geometry belongs to this parcel
-      let parent = el.parentElement;
+      let parent = el.parentNode;
       while (parent) {
         if (parent === parcelElement) return true;
-        parent = parent.parentElement;
+        parent = parent.parentNode;
       }
       return false;
     });
 
     // Deduplicate patches (some files might have Surface and Polygon nested)
     const uniquePatches = [];
+    const contains = (ancestor, node) => {
+      for (let current = node; current; current = current.parentNode) if (current === ancestor) return true;
+      return false;
+    };
     patches.forEach(p => {
-      if (!uniquePatches.some(up => up.contains(p) || p.contains(up))) {
+      if (!uniquePatches.some(up => contains(up, p) || contains(p, up))) {
         uniquePatches.push(p);
       }
     });
@@ -158,13 +175,17 @@ export const parseGML = async (file) => {
     if (multiCoords.length > 0) {
       // Create a single parcel entry, potentially containing a MultiPolygon
       parcels.push({
-        id: `gml-${Date.now()}-${i}`,
+        id: `gml-${crypto.randomUUID()}`,
         name: baseName,
         area: totalArea,
         filename: file.name,
         huso: epsgCode,
         isGmlV4: isGmlV4,
         metadata: metadata,
+        cadastralIdentity: isBuilding ? undefined : {
+          localId: parcelElement.getElementsByTagNameNS('*', 'localId')[0]?.textContent?.trim() || '',
+          namespace: parcelElement.getElementsByTagNameNS('*', 'namespace')[0]?.textContent?.trim() || '',
+        },
         isBuilding: isBuilding,
         originalCoords: multiCoords.length > 1 ? multiCoords : multiCoords[0],
         geometry: {
@@ -175,13 +196,15 @@ export const parseGML = async (file) => {
     }
   }
 
+  if (!parcels.length) throw new Error('No se han encontrado parcelas o edificios con geometría válida en el GML.');
   return parcels;
 };
 
 // Helper to parse a "x1 y1 x2 y2 ..." space or newline delimited string into [[x,y], [x,y]]
 const parsePosList = (str) => {
   // Regex splits by any whitespace (tabs, newlines, spaces)
-  const numbers = str.trim().split(/\s+/).map(Number);
+  const numbers = str.trim().split(/[\s,]+/).map(Number);
+  if (numbers.length < 6 || numbers.length % 2 || numbers.some(n => !Number.isFinite(n))) throw new Error('La lista de coordenadas GML no contiene pares X/Y válidos.');
   const coords = [];
 
   // Determine if axis order is Y,X instead of X,Y.

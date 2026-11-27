@@ -1,4 +1,4 @@
-import { calculatePolygonArea } from './geoUtils';
+import { calculatePolygonArea } from './geoUtils.js';
 
 const pointInPolygon = (point, polygon) => {
     let x = point[0], y = point[1];
@@ -42,6 +42,11 @@ export const detectAndSubtractIslands = (parcels) => {
     for (let i = 0; i < sorted.length; i++) {
         const potentialOuter = sorted[i];
         if (usedAsIsland.has(potentialOuter.id)) continue;
+        // Imported GML already defines its polygon parts and interior rings.
+        if (!potentialOuter.filename?.toLowerCase().endsWith('.dxf') || potentialOuter.geometry?.type !== 'Polygon') {
+            result.push(potentialOuter);
+            continue;
+        }
 
         // Clone the parcel so we don't mutate input completely
         const finalParcel = { 
@@ -56,6 +61,7 @@ export const detectAndSubtractIslands = (parcels) => {
         for (let j = i + 1; j < sorted.length; j++) {
             const potentialInner = sorted[j];
             if (usedAsIsland.has(potentialInner.id)) continue;
+            if (!potentialInner.filename?.toLowerCase().endsWith('.dxf') || potentialInner.geometry?.type !== 'Polygon') continue;
 
             const outerRing = finalParcel.originalCoords[0];
             const innerRing = potentialInner.originalCoords[0];

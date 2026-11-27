@@ -72,6 +72,7 @@ export default function BuildingDataModal({ isOpen, onClose, onSave, initialData
                   <option value="deficiente">Deficiente</option>
                   <option value="ruina">Ruina</option>
                 </select>
+
               </div>
               <div className="inner-group">
                 <label className="group-label">Cumplimentar sólo si se tiene el certif. de final de obra</label>
@@ -135,6 +136,18 @@ export default function BuildingDataModal({ isOpen, onClose, onSave, initialData
                   <option value="office">Oficinas</option>
                   <option value="otras_construcciones">Otras Construcciones</option>
                 </select>
+                {formData.usoPrincipal === 'otras_construcciones' && (
+                  <>
+                    <label htmlFor="constructionNature">Tipo de construcción</label>
+                    <select id="constructionNature" name="constructionNature" value={formData.constructionNature || ''} onChange={handleChange}>
+                      <option value="">Otra construcción no edificio (sin especificar)</option>
+                      <option value="openAirPool">Piscina al aire libre</option>
+                    </select>
+                    <small>Se exporta como OtherConstruction, sin asignarle un uso residencial.</small>
+                    <label htmlFor="poolReference">Referencia catastral de la parcela (opcional)</label>
+                    <input id="poolReference" name="referenciaCatastral" value={formData.referenciaCatastral || ''} onChange={handleChange} pattern="[A-Za-z0-9]{14}([A-Za-z0-9]{6})?" placeholder="14 o 20 caracteres" />
+                  </>
+                )}
               </div>
             </div>
           </div>

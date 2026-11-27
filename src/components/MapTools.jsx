@@ -1,8 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import './MapLayersMenu.css';
 import { Wrench, Ruler, Square, Crosshair, ChevronLeft, ChevronDown, ChevronRight, ExternalLink, Image, LocateFixed } from 'lucide-react';
 import { showToast } from '../utils/toast';
 
-export default function MapTools({ onToolChange, activeTool, measurements = {}, areaUnit, setAreaUnit, huso, onSearchCoords, onHusoChange, onGpsLocate, isLocating }) {
+function LayersMenu({control}) {
+  const host=useRef(null);
+  useEffect(()=>{
+    const element=control?.getContainer();
+    if(!element||!host.current)return;
+    host.current.appendChild(element);
+    return ()=>element.remove();
+  },[control]);
+  return <div className="map-layers-menu" ref={host}/>;
+}
+
+export default function MapTools({ layersControl, onOpenImagery, onToolChange, activeTool, measurements = {}, areaUnit, setAreaUnit, huso, onSearchCoords, onHusoChange, onGpsLocate, isLocating }) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState(null); // 'mediciones' | 'coordenadas' | 'catastro' | null
 
@@ -109,6 +121,11 @@ export default function MapTools({ onToolChange, activeTool, measurements = {}, 
           <button className="menu-item" onClick={() => setActiveMenu('visores_externos')}>
             <ExternalLink size={16} />
             <span>Visores Externos</span>
+            <ChevronRight size={14} className="ml-auto" />
+          </button>
+          <button className="menu-item" onClick={() => { setIsOpen(false); onOpenImagery(); }}>
+            <Image size={16} />
+            <span>Ortofotos históricas</span>
             <ChevronRight size={14} className="ml-auto" />
           </button>
           
@@ -278,7 +295,7 @@ export default function MapTools({ onToolChange, activeTool, measurements = {}, 
             <button className="back-btn" onClick={() => setActiveMenu(null)}>
               <ChevronLeft size={16} />
             </button>
-            <span className="panel-title">VISORES OFICIALES</span>
+            <span className="panel-title">VISORES EXTERNOS</span>
           </div>
 
           <div className="panel-body">
@@ -298,6 +315,11 @@ export default function MapTools({ onToolChange, activeTool, measurements = {}, 
                 <Image size={18} style={{ marginRight: 8 }} />
                 {activeTool === 'go_to_ortofotos' ? 'Ortofotos: Pica mapa' : 'Descargar Ortofotos (CNIG)'}
               </button>
+              <button className={`tool-btn-full ${activeTool === 'go_to_google_maps' ? 'active' : ''}`} onClick={()=>handleToolClick('go_to_google_maps')}>
+                <ExternalLink size={18} style={{marginRight:8}}/>
+                {activeTool === 'go_to_google_maps' ? 'Google Maps: selecciona un punto' : 'Abrir punto en Google Maps'}
+              </button>
+              {activeTool === 'go_to_google_maps' && <p role="status" style={{fontSize:'.75rem',color:'var(--accent-primary)'}}>Haz clic en el mapa para abrir ese punto en Google Maps. Esc para cancelar.</p>}
             </div>
             
             <p style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', marginTop: '12px', textAlign: 'center', lineHeight: '1.4' }}>

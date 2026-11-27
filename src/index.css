@@ -1832,3 +1832,47 @@ textarea:focus {
   padding: 8px 10px 0 0 !important;
   z-index: 10;
 }
+.leaflet-tooltip.parcel-name-label {
+  background: rgba(255, 255, 255, 0.9);
+  color: #172b3a;
+  border: 1px solid rgba(23, 43, 58, 0.22);
+  border-radius: 4px;
+  padding: 3px 7px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  pointer-events: none;
+}
+
+/* A shared, persistent selection colour links the map and its sidebar card. */
+.selected-parcel-highlight {
+  animation: none !important;
+  stroke: #ffd43b !important;
+  stroke-width: 5px !important;
+  stroke-opacity: 1 !important;
+  fill-opacity: 0.38 !important;
+  filter: drop-shadow(0 0 3px rgba(30, 40, 50, 0.9));
+}
+.parcel-list-item-selected {
+  animation: none !important;
+  border: 2px solid #ffd43b !important;
+  border-left: 7px solid #ffd43b !important;
+  background: rgba(255, 212, 59, 0.16) !important;
+  box-shadow: 0 0 0 3px rgba(255, 212, 59, 0.15) !important;
+}
+.parcel-selected-badge {
+  color: #172b3a;
+  background: #ffd43b;
+  padding: 4px 8px;
+  margin-bottom: 10px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  width: fit-content;
+}
+.leaflet-tooltip.parcel-name-selected {
+  background: #ffd43b;
+  color: #172b3a;
+  border: 2px solid #172b3a;
+  font-weight: 800;
+}

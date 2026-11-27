@@ -1,3 +1,4 @@
+import { escapeXml } from './xml.js';
 /**
  * Generates a GML file for Buildings following the INSPIRE BuildingExtended2D schema (for Catastro ICUC).
  */
@@ -16,7 +17,7 @@ export const generateBuildingGML = (buildingData, geometry, huso) => {
     esOtrasConstrucciones = false
   } = buildingData;
 
-  const realId = id;
+  const realId = String(id).replace(/[^a-zA-Z0-9_.-]/g, '_');
   const srsName = huso ? `urn:ogc:def:crs:EPSG::${huso}` : "urn:ogc:def:crs:EPSG::25830";
   
   // Use date str for versioning
@@ -24,6 +25,7 @@ export const generateBuildingGML = (buildingData, geometry, huso) => {
     if (!date) return new Date().toISOString().split('.')[0];
     const clean = date.replace(/\//g, '-').trim();
     if (!clean) return new Date().toISOString().split('.')[0];
+    if (/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(clean)) return clean.includes('T') ? clean : `${clean}T00:00:00`;
     const parts = clean.split('-');
     if (parts.length === 3) {
       // Assume DD-MM-YYYY converts to YYYY-MM-DD
@@ -68,10 +70,58 @@ export const generateBuildingGML = (buildingData, geometry, huso) => {
   };
 
   // Map uso principal and other constructions
-  const finalUseValue = usoPrincipal.startsWith('1_') ? usoPrincipal : `1_${usoPrincipal}`;
-  const buildingTag = (usoPrincipal === 'otras_construcciones' || esOtrasConstrucciones) ? 'bu-ext2d:OtherConstruction' : 'bu-ext2d:Building';
+  const uses = {
+    residential: '1_residential', agriculture: '2_agriculture',
+    industrial: '3_industrial', office: '4_1_office',
+  };
+  const isOther = usoPrincipal === 'otras_construcciones' || esOtrasConstrucciones;
+  const finalUseValue = uses[usoPrincipal] || (Object.values(uses).includes(usoPrincipal) ? usoPrincipal : null);
+  if (!isOther && !finalUseValue) throw new Error('Selecciona un uso principal válido para el edificio.');
+  const buildingTag = 'bu-ext2d:Building';
 
-  const xml = `<?xml version="1.0" encoding="ISO-8859-1"?>
+  // Catastro's OtherConstruction model has a direct Polygon geometry, no
+  // BuildingGeometry wrapper and no building-only currentUse/count attributes.
+  if (isOther) {
+    const nature = buildingData.constructionNature || '';
+    if (nature && nature !== 'openAirPool') throw new Error('Selecciona una naturaleza de construcción válida.');
+    const reference = String(buildingData.referenciaCatastral || '').trim().toUpperCase();
+    if (reference && !/^[A-Z0-9]{14}([A-Z0-9]{6})?$/.test(reference)) throw new Error('La referencia catastral debe tener 14 o 20 caracteres alfanuméricos.');
+    const rc = reference.slice(0,14);
+    const related = (service, query) => escapeXml(`http://ovc.catastro.meh.es/INSPIRE/wfs${service}.aspx?service=wfs&version=2&request=GetFeature&STOREDQUERIE_ID=${query}&refcat=${rc}&srsname=EPSG::${huso || '25830'}`);
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<gml:FeatureCollection gml:id="ES.LOCAL.BU"
+ xmlns:gml="http://www.opengis.net/gml/3.2"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:base="urn:x-inspire:specification:gmlas:BaseTypes:3.2"
+ xmlns:bu-core2d="http://inspire.jrc.ec.europa.eu/schemas/bu-core2d/2.0"
+ xmlns:bu-ext2d="http://inspire.jrc.ec.europa.eu/schemas/bu-ext2d/2.0"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://inspire.jrc.ec.europa.eu/schemas/bu-ext2d/2.0 http://inspire.ec.europa.eu/draft-schemas/bu-ext2d/2.0/BuildingExtended2D.xsd">
+ <gml:featureMember>
+  <bu-ext2d:OtherConstruction gml:id="ES.LOCAL.BU.${realId}">
+   <gml:boundedBy>
+    <gml:Envelope srsName="${srsName}">
+     <gml:lowerCorner>${minX.toFixed(2)} ${minY.toFixed(2)}</gml:lowerCorner>
+     <gml:upperCorner>${maxX.toFixed(2)} ${maxY.toFixed(2)}</gml:upperCorner>
+    </gml:Envelope>
+   </gml:boundedBy>
+   <bu-core2d:beginLifespanVersion>${dateStr}</bu-core2d:beginLifespanVersion>
+   <bu-core2d:conditionOfConstruction xsi:nil="true" nilReason="other:unpopulated"/>
+   <bu-core2d:inspireId><base:Identifier><base:localId>${escapeXml(id)}</base:localId><base:namespace>ES.LOCAL.BU</base:namespace></base:Identifier></bu-core2d:inspireId>
+   ${rc ? `<bu-core2d:addresses xlink:href="${related('AD','GetadByRefcat')}"/>
+   <bu-core2d:cadastralParcels xlink:href="${related('CP','GetParcel')}"/>` : ''}
+   ${nature ? `<bu-ext2d:constructionNature>${nature}</bu-ext2d:constructionNature>` : '<bu-ext2d:constructionNature xsi:nil="true" nilReason="other:unpopulated"/>'}
+   <bu-ext2d:geometry>
+    <gml:Polygon gml:id="Polygon_ES.LOCAL.BU.${realId}" srsName="${srsName}">
+     ${rings.map((ring, i) => `<gml:${i ? 'interior' : 'exterior'}><gml:LinearRing><gml:posList srsDimension="2" count="${ring.length}">${formatCoords(ring)}</gml:posList></gml:LinearRing></gml:${i ? 'interior' : 'exterior'}>`).join('\n')}
+    </gml:Polygon>
+   </bu-ext2d:geometry>
+  </bu-ext2d:OtherConstruction>
+ </gml:featureMember>
+</gml:FeatureCollection>`;
+  }
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <!--Edificios de la D.G. del Catastro.-->
 <gml:FeatureCollection gml:id="ES.LOCAL.BU" 
     xmlns:ad="urn:x-inspire:specification:gmlas:Addresses:3.0" 
@@ -103,7 +153,7 @@ export const generateBuildingGML = (buildingData, geometry, huso) => {
             <bu-core2d:endLifespanVersion xsi:nil="true" nilReason="other:unpopulated"></bu-core2d:endLifespanVersion>
             <bu-core2d:inspireId>
                 <base:Identifier>
-                    <base:localId>${realId}</base:localId>
+                    <base:localId>${escapeXml(id)}</base:localId>
                     <base:namespace>ES.LOCAL.BU</base:namespace>
                 </base:Identifier>
             </bu-core2d:inspireId>
@@ -133,7 +183,7 @@ export const generateBuildingGML = (buildingData, geometry, huso) => {
                     <bu-core2d:referenceGeometry>true</bu-core2d:referenceGeometry>
                 </bu-core2d:BuildingGeometry>
             </bu-ext2d:geometry>
-            <bu-ext2d:currentUse>${finalUseValue}</bu-ext2d:currentUse>
+            <bu-ext2d:currentUse>${escapeXml(finalUseValue)}</bu-ext2d:currentUse>
             <bu-ext2d:numberOfBuildingUnits>${numInmuebles}</bu-ext2d:numberOfBuildingUnits>
             <bu-ext2d:numberOfDwellings>${numViviendas}</bu-ext2d:numberOfDwellings>
             <bu-ext2d:numberOfFloorsAboveGround ${plantasSobreRasante ? '' : 'xsi:nil="true" nilReason="other:unpopulated"'}>${plantasSobreRasante || ''}</bu-ext2d:numberOfFloorsAboveGround>

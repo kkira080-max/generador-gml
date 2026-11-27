@@ -1,11 +1,14 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { assessIvga } from '../utils/ivgaAssessment.js';
+import { IVGA_OPERATIONS } from '../utils/ivgaOperations.js';
+import { api } from '../workspace/api.js';
+import React, { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
 import { UploadCloud, FileJson, AlertCircle, AlertTriangle, Download, Trash2, Map, Eye, EyeOff, List, Building, Search, Loader2, LifeBuoy, ShieldCheck, ShieldAlert, Shield, Info, MapPin, Calendar, History, ChevronDown, Compass, ExternalLink, Move } from 'lucide-react';
 import JSZip from 'jszip';
 import { parseGML } from '../utils/gmlParser';
 import { parseDXF } from '../utils/dxfParser';
 import { generateGMLv4 } from '../utils/gmlGenerator';
 import { generateDXF } from '../utils/dxfGenerator';
-import { validateTopology, calculatePerimeter, calculateBbox, preValidateMacro, calculatePolygonArea } from '../utils/geoUtils';
+import { validateTopology, calculatePerimeter, calculateBbox, calculatePolygonArea, transformToWGS84 } from '../utils/geoUtils';
 import { fetchParcelsByBbox } from '../utils/cadastreService';
 import Statistics from './Statistics';
 import { generateGeoJSON, generateKML } from '../utils/exportUtils';
@@ -13,8 +16,15 @@ import { preValidateICUC } from '../utils/icucValidator';
 
 import quotesData from '../assets/quotes.json';
 import AddressSearch from './AddressSearch';
+import { parcelRings, requireParcelRings } from '../utils/parcelRings';
+import { showToast } from '../utils/toast';
 
-export default function Sidebar({
+const Sidebar = forwardRef(function Sidebar({
+  sidebarAccess,
+  onDocuments,
+  savedReports = {},
+  geometrySignature,
+  onValidationReport,
   parcels,
   visibleParcelIds,
   toggleParcelVisibility,
@@ -56,7 +66,7 @@ export default function Sidebar({
   onHusoRequired,
   husoAlertCounter,
   onOpenCramerModal
-}) {
+}, ref) {
 
   const [dragActive, setDragActive] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -64,10 +74,18 @@ export default function Sidebar({
   const [isSearching, setIsSearching] = useState(false);
   const [randomQuote, setRandomQuote] = useState('');
   const [isPreValidating, setIsPreValidating] = useState(false);
-  const [macroValidationResult, setMacroValidationResult] = useState(null);
+  const [macroValidationResult, setMacroValidationResult] = useState(savedReports.macro || null);
+  const [ivgaOperation, setIvgaOperation] = useState(savedReports.macro?.operation?.selected || 'auto');
   const [expandedHist, setExpandedHist] = useState(false); // Local state for unfolding reliability
   const [isIcncValidating, setIsIcncValidating] = useState(false);
-  const [icucValidationResult, setIcncValidationResult] = useState(null);
+  const [icucValidationResult, setIcncValidationResult] = useState(savedReports.icuc || null);
+  const previousGeometry = useRef(geometrySignature);
+  useEffect(() => {
+    if (previousGeometry.current !== geometrySignature) {
+      setMacroValidationResult(null); setIcncValidationResult(null);
+      previousGeometry.current = geometrySignature;
+    }
+  }, [geometrySignature]);
   const [showHusoAlert, setShowHusoAlert] = useState(false);
   const [pendingFiles, setPendingFiles] = useState(null);
 
@@ -120,7 +138,7 @@ export default function Sidebar({
   const parcelCardRefs = useRef({});
   useEffect(() => {
     if (selectedParcelId && parcelCardRefs.current[selectedParcelId]) {
-      parcelCardRefs.current[selectedParcelId].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      parcelCardRefs.current[selectedParcelId].scrollIntoView({ behavior: 'instant', block: 'center' });
     }
   }, [selectedParcelId]);
 
@@ -159,8 +177,16 @@ export default function Sidebar({
     setIsPreValidating(true);
     setErrorMsg('');
     setMacroValidationResult(null);
+    onValidationReport?.('macro', null);
 
     try {
+      const xsd = await api('/validation/xsd', 'POST', {xml:generateGMLv4(parcels, huso)});
+      if (!xsd.valid) {
+        const result = {isValid:false, engineVersion:'ivga-guide-v5', xsd, inputErrors:[], message:'El GML de entrega no cumple el esquema XSD. Corrige los errores indicados.'};
+        setMacroValidationResult(result);
+        onValidationReport?.('macro', result);
+        return;
+      }
       // Obtener el Bounding Box global de TODAS las parcelas juntas
       const allRings = parcels.flatMap(p => p.originalCoords || []);
       if (allRings.length === 0) throw new Error("Las parcelas no tienen coordenadas válidas.");
@@ -175,15 +201,19 @@ export default function Sidebar({
       }
 
       // Ejecutar el motor de macro-validación Turf.js
-      const result = preValidateMacro(parcels, officialParcels);
+      const result = {...assessIvga(parcels.map(p => ({ ...p, huso: p.huso || huso })), officialParcels, ivgaOperation, {referenceCoverageComplete:officialParcels.coverageComplete===true}), xsd};
+      const selectedReferences = new Set(result.affectedParcels?.map(p=>p.reference));
+      const copyParcel = p=>({name:p.name,geometry:{type:p.geometry.type},originalCoords:p.originalCoords,huso:p.huso||huso,cadastralIdentity:p.cadastralIdentity});
+      result.reportData = {checkedAt:new Date().toISOString(),huso,proposed:parcels.map(copyParcel),references:officialParcels.filter(p=>selectedReferences.has(p.name)).map(copyParcel)};
       setMacroValidationResult(result);
+      onValidationReport?.('macro', result);
 
       if (ivgaRef.current) {
         ivgaRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     } catch (err) {
       console.error("Error en macro-validación global:", err);
-      setErrorMsg("Error en la Pre-Validación: " + (err.message || 'Error desconocido.'));
+      setErrorMsg("Prevalidación no realizada: " + (err.message || 'Error desconocido.'));
     } finally {
       setIsPreValidating(false);
     }
@@ -217,13 +247,14 @@ export default function Sidebar({
 
       const result = preValidateICUC(parcels, officialParcelsData);
       setIcncValidationResult(result);
+      onValidationReport?.('icuc', result);
 
       if (ivgaRef.current) {
         ivgaRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     } catch (err) {
       console.error("Error en validación ICUC:", err);
-      setErrorMsg("Error en la Pre-Validación ICUC: " + (err.message || 'Error desconocido.'));
+      setErrorMsg("Prevalidación ICUC no realizada: " + (err.message || 'Error desconocido.'));
     } finally {
       setIsIcncValidating(false);
     }
@@ -255,7 +286,7 @@ export default function Sidebar({
       for (const file of Array.from(files)) {
         const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
         if (ext === '.gml') {
-          const p = await parseGML(file);
+          const p = await parseGML(file, currentHuso);
           newParcels = newParcels.concat(p);
         } else if (ext === '.dxf') {
           if (!currentHuso) {
@@ -268,11 +299,19 @@ export default function Sidebar({
           newParcels = newParcels.concat(p);
         }
       }
+      await onDocuments?.(Array.from(files));
       onFilesParsed(newParcels);
     } catch (e) {
       setErrorMsg(e.message || 'Error al procesar los ficheros.');
     }
   };
+
+  useImperativeHandle(ref, () => ({
+    importFiles: async files => {
+      setErrorMsg('');
+      await processFiles(files);
+    }
+  }));
 
   const handleGenerateDXF = async () => {
     const visibleParcels = parcels.filter(p => visibleParcelIds.has(p.id));
@@ -512,8 +551,18 @@ export default function Sidebar({
     }
   };
 
+  const downloadWithAlert = async (parcel, format, download) => {
+    setErrorMsg('');
+    try { await download(parcel, format); }
+    catch (error) {
+      const message = `No se ha podido descargar ${format.toUpperCase()} de «${parcel.name || 'parcela'}»: ${error.message || 'Error al preparar el archivo.'}`;
+      setErrorMsg(message);
+      showToast(message, 'error');
+    }
+  };
+
   const handleDownloadCoords = (p, format) => {
-    const rings = p.originalCoords || [];
+    const rings = requireParcelRings(p);
     let content = "";
     let vIndex = 1;
     let baseFileName = p.name || "parcela";
@@ -557,6 +606,7 @@ export default function Sidebar({
   };
 
   const handleExportSingle = async (p, format) => {
+    requireParcelRings(p);
     let content = "";
     let mimeType = "";
     let extension = format;
@@ -609,7 +659,7 @@ export default function Sidebar({
         });
       };
 
-      if (hasOpenRings(p.originalCoords || [])) {
+      if (hasOpenRings(parcelRings(p))) {
         setErrorMsg(`Error de geometría: La parcela no está cerrada (polilíneas abiertas).`);
         return;
       }
@@ -623,7 +673,7 @@ export default function Sidebar({
       pToExport.name = pToExport.name.replace(/[<>:"/\\|?*]+/g, '_');
 
       content = generateGMLv4([pToExport], huso);
-      if (!content) return;
+      if (!content) throw new Error('No se ha podido generar el fichero GML.');
 
       mimeType = 'application/xml;charset=utf-8;';
       extension = 'gml';
@@ -698,6 +748,7 @@ export default function Sidebar({
         </div>
         <p>Infraestructura de Datos Espaciales • GML V4  • GML ICUC • .DXF </p>
       </header>
+      {sidebarAccess}
 
       {/* 1. DropZone (Sube tus ficheros) */}
       <div className="form-group glass-card" style={{ marginBottom: '12px', padding: '14px', border: '1px solid rgba(255,255,255,0.05)' }}>
@@ -715,6 +766,7 @@ export default function Sidebar({
         >
           <div style={{ textAlign: 'center' }}>
             <p style={{ margin: 0, fontSize: '0.8rem' }}>Arrastra ficheros .gml o .dxf, o haz clic aquí</p>
+            <p style={{ margin: '8px 0 0', fontSize: '0.75rem', color: 'var(--accent-primary)' }}>También puedes arrastrarlos directamente sobre el mapa.</p>
           </div>
         </div>
         <input
@@ -976,7 +1028,7 @@ export default function Sidebar({
       </div>
 
       {/* 3. Estadísticas */}
-      <Statistics localStats={stats} />
+      {!onDocuments && <Statistics localStats={stats} />}
 
       <button
         className="btn btn-secondary support-btn"
@@ -1061,8 +1113,8 @@ export default function Sidebar({
             <div className="form-group">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <label style={{ marginBottom: 0 }}>Elementos en mapa</label>
-                <button onClick={onClearParcels} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }} title="Limpiar lista">
-                  <Trash2 size={16} />
+                <button onClick={onClearParcels} style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'none', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '8px', color: 'var(--text-secondary)', cursor: 'pointer' }} title="Eliminar todas las geometrías cargadas; puedes usar Deshacer">
+                  <Trash2 size={16} /> Limpiar todas
                 </button>
               </div>
 
@@ -1133,6 +1185,11 @@ export default function Sidebar({
               })()}
 
               <div ref={ivgaRef} style={{ marginBottom: '16px' }}>
+                <label style={{display:'block', marginBottom:8}}>Operación IVGA
+                  <select aria-label="Operación IVGA" value={ivgaOperation} disabled={isPreValidating} onChange={e=>{setIvgaOperation(e.target.value);setMacroValidationResult(null);onValidationReport?.('macro', null);}} style={{display:'block',width:'100%'}}>
+                    {Object.entries(IVGA_OPERATIONS).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
                 <button
                   onClick={handlePreValidateGlobal}
                   className="btn btn-primary pulse-indicator"
@@ -1188,7 +1245,7 @@ export default function Sidebar({
               </div>
 
               {macroValidationResult && (() => {
-                const isWarning = macroValidationResult.isValid && macroValidationResult.message.includes('Advertencia');
+                const isWarning = macroValidationResult.engineVersion !== 'ivga-guide-v5' || (macroValidationResult.isValid && macroValidationResult.message.includes('Advertencia'));
                 const color = macroValidationResult.isValid ? (isWarning ? '#f59e0b' : '#10b981') : '#ef4444';
                 const bgColor = macroValidationResult.isValid ? (isWarning ? 'rgba(245, 158, 11, 0.05)' : 'rgba(16, 185, 129, 0.05)') : 'rgba(239, 68, 68, 0.05)';
                 const Icon = macroValidationResult.isValid ? (isWarning ? AlertTriangle : ShieldCheck) : ShieldAlert;
@@ -1197,18 +1254,80 @@ export default function Sidebar({
                   <div className="glass-card" style={{ padding: '15px', marginBottom: '16px', background: bgColor, borderLeft: `3px solid ${color}` }}>
                     <h3 style={{ fontSize: '0.85rem', color: color, display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
                       <Icon size={18} />
-                      RESULTADO: {macroValidationResult.isValid ? 'POSITIVO' : 'NEGATIVO'}
+                      COMPROBACIÓN LOCAL: {macroValidationResult.engineVersion !== 'ivga-guide-v5' ? 'RECALCULAR' : macroValidationResult.inputErrors?.length ? 'NO REALIZADA' : macroValidationResult.isValid ? 'COMPATIBLE' : 'REVISAR'}
                     </h3>
                     <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '10px', lineHeight: '1.4' }}>
-                      {macroValidationResult.message}
+                      {macroValidationResult.engineVersion !== 'ivga-guide-v5' ? 'Resultado guardado con el motor anterior. Vuelve a ejecutar la prevalidación para aplicar el análisis estricto.' : macroValidationResult.message}
                     </p>
 
                     {macroValidationResult.userArea !== undefined && (
                       <div style={{ fontSize: '0.7rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '10px', paddingBottom: '10px', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                         <div><strong style={{ color: 'var(--text-primary)' }}>Topografía:</strong> {(macroValidationResult.userArea).toFixed(2)} m²</div>
                         <div><strong style={{ color: 'var(--text-primary)' }}>Catastro act.:</strong> {(macroValidationResult.officialArea).toFixed(2)} m²</div>
+                        <div>Resto fuera de la banda perimetral: {(macroValidationResult.gapArea || 0).toFixed(6)} m²</div>
+                        <div>Invasiones fuera de la banda: {(macroValidationResult.overlapInvasionArea || 0).toFixed(6)} m²</div>
+                        <div>Solapes internos: {(macroValidationResult.internalOverlapArea || 0).toFixed(6)} m²</div>
+                        <div>Estimación con redondeo centimétrico y banda de 1 cm en el perímetro catastral. Los contactos limitados a esa banda se muestran aparte. Los solapes internos se comprueban sin esa banda.</div>
                       </div>
                     )}
+
+                    {macroValidationResult.inputErrors?.map((error, i) => <p key={i} style={{fontSize:'0.75rem'}}>{error}</p>)}
+                    <button className="btn btn-secondary" style={{width:'100%',margin:'10px 0'}} disabled={!macroValidationResult.reportData || !macroValidationResult.xsd?.valid || macroValidationResult.operation?.selected==='auto'} onClick={async()=>{
+                      try {
+                        const {createIvgaReport}=await import('../utils/ivgaReport.js');
+                        const report=createIvgaReport(macroValidationResult);
+                        const file=new File([report.bytes],report.filename,{type:'application/pdf'});
+                        const saved = await onDocuments?.([file]);
+                        const url=saved?.[0] || URL.createObjectURL(file);
+                        const a=document.createElement('a');a.href=url;a.download=report.filename;document.body.appendChild(a);a.click();a.remove();
+                        if(!saved?.[0]) setTimeout(()=>URL.revokeObjectURL(url),10000);
+                      } catch(error) {setErrorMsg(error.message);}
+                    }}><Download size={16}/> Descargar informe IVGA local (PDF)</button>
+                    {(!macroValidationResult.reportData || macroValidationResult.operation?.selected==='auto') && <p style={{fontSize:'0.75rem'}}>Selecciona una operación y ejecuta la prevalidación para preparar el informe con sus planos.</p>}
+                    {macroValidationResult.xsd && <div style={{fontSize:'0.75rem',marginTop:8}}>
+                      <strong>XSD del GML de entrega: {macroValidationResult.xsd.valid ? 'CORRECTO' : 'CON ERRORES'}</strong>
+                      <p>Esquemas oficiales WFS 2.0 / CadastralParcels 4.0. Se comprueba el archivo generado; no el XML original importado.</p>
+                      {macroValidationResult.xsd.errors.map((e,i)=><p key={i}>Línea {e.loc?.lineNumber || '—'}: {e.message}</p>)}
+                    </div>}
+                    {macroValidationResult.operation && <div style={{fontSize:'0.75rem',marginTop:8}}>
+                      <strong>Operaciones compatibles: {macroValidationResult.operation.compatible.map(o=>IVGA_OPERATIONS[o]).join(', ') || 'ninguna'}</strong>
+                      <p>{macroValidationResult.operation.originalCount} originales · {macroValidationResult.operation.proposedCount} resultantes · {macroValidationResult.operation.sdgcCount} referencias conservadas.</p>
+                      {[...macroValidationResult.operation.errors,...macroValidationResult.operation.warnings,...macroValidationResult.operation.pendingChecks.map(s=>'Pendiente de Sede: '+s)].map((s,i)=><p key={i}>{s}</p>)}
+                    </div>}
+                    {macroValidationResult.unregisteredLandArea > 0.000001 && <p style={{fontSize:'0.8rem',borderLeft:'3px solid #ef4444',paddingLeft:8}}>
+                      Rojo en el mapa: posible dominio público o terreno no incorporado · {macroValidationResult.unregisteredLandArea.toFixed(3)} m².
+                      {macroValidationResult.isValid && macroValidationResult.publicDomainWarning ? ' Compatible localmente con afección; pendiente de confirmación oficial.' : ' Requiere revisar el resultado y la operación.'}
+                      <button type="button" style={{display:'flex',alignItems:'center',gap:6,marginTop:8}} onClick={() => {
+                        const rings = macroValidationResult.geometries?.unregisteredLand || [];
+                        const points = transformToWGS84(rings.flat(2), macroValidationResult.reportData?.huso || huso);
+                        if (points.length) onFlyToLocation?.({bounds:points.map(([lng,lat])=>[lat,lng]),highlightUnregistered:true});
+                      }}><MapPin size={16}/> Ver zona roja</button>
+                    </p>}
+                    {macroValidationResult.inputWarnings?.map((warning, i) => <p key={i} style={{fontSize:'0.75rem'}}>{warning}</p>)}
+                    {macroValidationResult.originalPrecision && (
+                      <details style={{fontSize:'0.7rem'}}><summary>Diagnóstico estricto sin tolerancia (no determina el resultado IVGA)</summary><p>
+                        Diferencia incluyendo cualquier contacto con colindantes: {(macroValidationResult.originalPrecision.gapArea || 0).toFixed(6)} m²;
+                        invasiones {(macroValidationResult.originalPrecision.overlapInvasionArea || 0).toFixed(6)} m²;
+                        solapes internos {(macroValidationResult.originalPrecision.internalOverlapArea || 0).toFixed(6)} m².
+                        Las geometrías originales y los ficheros exportados no se modifican.
+                      </p>
+                      {macroValidationResult.truncationDiagnostic && <p>La simulación por truncado daría un resto de {(macroValidationResult.truncationDiagnostic.gapArea || 0).toFixed(6)} m². Se conserva para auditoría; no se usa como decisión.</p>}
+                      </details>
+                    )}
+                    {macroValidationResult.affectedParcels?.length > 0 && (
+                      <details style={{fontSize:'0.75rem', marginBottom:10}}>
+                        <summary>Parcelas catastrales afectadas ({macroValidationResult.affectedParcels.length})</summary>
+                        <p>El resto bruto se muestra sin descontar la banda perimetral. Los contactos con colindantes limitados a 1 cm no añaden la parcela completa al ámbito.</p>
+                        {macroValidationResult.affectedParcels.map(p => <div key={p.id} style={{marginTop:8}}>
+                          <strong>{p.reference}</strong> · {p.coverage === 'total' ? 'Totalmente cubierta' : p.coverage === 'total-within-perimeter-tolerance' ? 'Cubierta dentro del criterio perimetral' : 'Parcialmente cubierta'}
+                          <br/>Cubierta: {p.coveredArea.toFixed(6)} m² · Resto: {p.remainingArea.toFixed(6)} m²
+                        </div>)}
+                      </details>
+                    )}
+                    {macroValidationResult.boundaryContacts?.length > 0 && <details style={{fontSize:'0.75rem',marginBottom:10}}>
+                      <summary>Contactos perimetrales con colindantes ({macroValidationResult.boundaryContacts.length})</summary>
+                      {macroValidationResult.boundaryContacts.map(p=><p key={p.reference}>{p.reference}: {p.contactArea.toFixed(6)} m². {p.reason}</p>)}
+                    </details>}
 
                     <div style={{
                       display: 'flex',
@@ -1286,7 +1405,7 @@ export default function Sidebar({
                   // Flatten coordinates for the table if expanded
                   let coordsList = [];
                   if (isExpanded) {
-                    const rings = p.originalCoords || [];
+                    const rings = parcelRings(p);
                     let vIndex = 1;
                     rings.forEach(ring => {
                       ring.forEach((coord, idx) => {
@@ -1302,8 +1421,8 @@ export default function Sidebar({
                     });
                   }
 
-                  const area = (p.originalCoords || []).reduce((acc, ring) => acc + calculatePolygonArea(ring), 0);
-                  const perimeter = (p.originalCoords || []).reduce((acc, ring) => acc + calculatePerimeter(ring), 0);
+                  const area = p.geometry?.type === 'MultiPolygon' ? p.area : (p.originalCoords || []).reduce((acc, ring) => acc + calculatePolygonArea(ring), 0);
+                  const perimeter = parcelRings(p).reduce((acc, ring) => acc + calculatePerimeter(ring), 0);
 
                   return (
                     <div
@@ -1318,6 +1437,7 @@ export default function Sidebar({
                       }}
                     >
                       {/* === Top row: full-width name + metadata === */}
+                      {selectedParcelId === p.id && <div className="parcel-selected-badge">✓ FINCA SELECCIONADA</div>}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                           <FileJson size={14} color={isVisible ? 'var(--accent-primary)' : 'var(--text-secondary)'} style={{ flexShrink: 0 }} />
@@ -1449,21 +1569,21 @@ export default function Sidebar({
                           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 8, padding: '0 4px' }}>
                             <button
                               className="btn-tiny"
-                              onClick={() => handleDownloadCoords(p, 'csv')}
+                              onClick={() => downloadWithAlert(p, 'csv', handleDownloadCoords)}
                               title="Descargar CSV"
                             >
                               <Download size={12} /> .CSV
                             </button>
                             <button
                               className="btn-tiny"
-                              onClick={() => handleDownloadCoords(p, 'txt')}
+                              onClick={() => downloadWithAlert(p, 'txt', handleDownloadCoords)}
                               title="Descargar TXT"
                             >
                               <Download size={12} /> .TXT
                             </button>
                             <button
                               className="btn-tiny"
-                              onClick={() => handleExportSingle(p, 'kml')}
+                              onClick={() => downloadWithAlert(p, 'kml', handleExportSingle)}
                               title="Exportar KML"
                               style={{ color: '#fb7185' }}
                             >
@@ -1471,7 +1591,7 @@ export default function Sidebar({
                             </button>
                             <button
                               className="btn-tiny"
-                              onClick={() => handleExportSingle(p, 'gml')}
+                              onClick={() => downloadWithAlert(p, 'gml', handleExportSingle)}
                               title="Descargar GML"
                               style={{ color: '#38bdf8' }}
                             >
@@ -1605,4 +1725,8 @@ export default function Sidebar({
       </footer>
     </div>
   );
-}
+});
+
+export default Sidebar;
+
+

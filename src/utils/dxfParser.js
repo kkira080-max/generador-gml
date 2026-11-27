@@ -1,167 +1,12 @@
 import DxfParser from 'dxf-parser';
+import { booleanPointInPolygon, polygon, point, centroid } from '@turf/turf';
 import { transformToWGS84, calculatePolygonArea, closeRing, isClosedRing } from './geoUtils.js';
 
-/**
- * Parses a DXF file and extracts closed polygons.
- * Matches polygons with internal text markers for naming.
- * Handles rotated, diagonal and offset text entities at any angle.
- * Filters out duplicate overlapping geometries typical in CAD exports.
- * @param {File} file - DXF file object
- * @param {String} husoSelection - The EPSG code selected by the user
- * @returns {Promise<Array>} Array of parcel objects
- */
 export const parseDXF = async (file, husoSelection) => {
-    const raw = await file.text();
-    const parser = new DxfParser();
+    if (!husoSelection) throw new Error('Selecciona un HUSO (EPSG) antes de importar DXF.');
     let dxf;
-
-    if (!husoSelection) {
-        throw new Error("Se requiere seleccionar un HUSO (EPSG) antes de procesar ficheros DXF para asegurar su posicionamiento correcto.");
-    }
-
-    try {
-        dxf = parser.parseSync(raw);
-    } catch (error) {
-        console.error("DXF Parse Error:", error);
-        throw new Error("El fichero no parece ser un DXF válido o está corrupto.");
-    }
-
-    const parcels = [];
-    const texts = [];
-    const epsgCode = husoSelection;
-
-    let autoIndex = 0;
-    function generateAutoName(index) {
-        const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        const number = Math.floor(index / letters.length) + 1;
-        const letter = letters[index % letters.length];
-        return `${number}${letter}`;
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // Helpers
-    // ─────────────────────────────────────────────────────────────────────────
-
-    /**
-     * Ray-casting point-in-polygon (works for any convex/concave polygon)
-     */
-    const isPointInPolygon = (point, polygon) => {
-        let x = point[0], y = point[1];
-        let inside = false;
-        for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-            let xi = polygon[i][0], yi = polygon[i][1];
-            let xj = polygon[j][0], yj = polygon[j][1];
-            let intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
-            if (intersect) inside = !inside;
-        }
-        return inside;
-    };
-
-    /**
-     * Compute the centroid of a polygon ring
-     */
-    const polygonCentroid = (ring) => {
-        let cx = 0, cy = 0;
-        const n = ring.length;
-        for (const p of ring) { cx += p[0]; cy += p[1]; }
-        return [cx / n, cy / n];
-    };
-
-    /**
-     * Axis-aligned bounding box check (fast pre-filter)
-     */
-    const getBBox = (ring) => {
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        for (const p of ring) {
-            if (p[0] < minX) minX = p[0];
-            if (p[1] < minY) minY = p[1];
-            if (p[0] > maxX) maxX = p[0];
-            if (p[1] > maxY) maxY = p[1];
-        }
-        return { minX, minY, maxX, maxY };
-    };
-
-    const pointInBBox = (point, bbox, margin = 0) => {
-        return point[0] >= bbox.minX - margin && point[0] <= bbox.maxX + margin &&
-               point[1] >= bbox.minY - margin && point[1] <= bbox.maxY + margin;
-    };
-
-    /**
-     * Euclidean distance
-     */
-    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-
-    /**
-     * Given a text entity with a rotation angle (degrees) and an estimated
-     * text width, return several candidate probe points:
-     *   - insertion point (anchor)
-     *   - midpoint of the text baseline
-     *   - center of the text bounding box (accounting for height)
-     *   - various fractional positions along the baseline
-     *
-     * This handles left/center/right horizontal justification (hjust 0/1/2/3/4/5)
-     * and bottom/middle/top vertical justification (vjust 0/1/2/3).
-     */
-    const textProbePoints = (entity) => {
-        const px = entity.position
-            ? entity.position.x
-            : (entity.startPoint ? entity.startPoint.x : entity.x);
-        const py = entity.position
-            ? entity.position.y
-            : (entity.startPoint ? entity.startPoint.y : entity.y);
-        if (px === undefined || py === undefined) return [];
-
-        // Also check secondaryPoint / alignmentPoint (group code 11) used for aligned text
-        const ax = entity.alignmentPoint ? entity.alignmentPoint.x : undefined;
-        const ay = entity.alignmentPoint ? entity.alignmentPoint.y : undefined;
-
-        const rotation = (entity.rotation || 0) * Math.PI / 180; // to radians
-        const height = entity.textHeight || entity.height || 1;
-        const rawText = cleanMText(entity.text || '');
-        // Estimate text width ≈ 0.6 × height × number of chars (CAD typical ratio)
-        const estWidth = rawText.length * height * 0.6;
-
-        const cos = Math.cos(rotation);
-        const sin = Math.sin(rotation);
-        // Perpendicular direction (rotated 90° CCW) for vertical offset
-        const perpCos = Math.cos(rotation + Math.PI / 2);
-        const perpSin = Math.sin(rotation + Math.PI / 2);
-
-        // Vertical offset: place probe at half-height above baseline
-        const halfH = height * 0.5;
-
-        const probes = [];
-
-        // Anchor point itself
-        probes.push([px, py]);
-
-        // Probe points along baseline at various fractional positions
-        for (const frac of [0, 0.25, 0.5, 0.75, 1.0]) {
-            const bx = px + cos * estWidth * frac;
-            const by = py + sin * estWidth * frac;
-            probes.push([bx, by]);
-            // Also probe at half-height above baseline
-            probes.push([bx + perpCos * halfH, by + perpSin * halfH]);
-        }
-
-        // If we have an alignmentPoint (group 11), use it too
-        if (ax !== undefined && ay !== undefined) {
-            probes.push([ax, ay]);
-            probes.push([(px + ax) / 2, (py + ay) / 2]);
-        }
-
-        // Midpoint of estimated bounding box center
-        const midX = px + cos * estWidth * 0.5 + perpCos * halfH;
-        const midY = py + sin * estWidth * 0.5 + perpSin * halfH;
-        probes.push([midX, midY]);
-
-        return probes;
-    };
-
-    /**
-     * Clean MTEXT formatting codes and extract plain text.
-     * Handles: {\P...}, \P, \~, {\\...}, font codes, color codes, etc.
-     */
+    try { dxf = new DxfParser().parseSync(await file.text()); }
+    catch { throw new Error('El fichero no parece ser un DXF válido o está corrupto.'); }
     const cleanMText = (str) => {
         if (!str) return '';
         return str
@@ -182,193 +27,77 @@ export const parseDXF = async (file, husoSelection) => {
             .trim();
     };
 
-    /**
-     * Returns true if the text content looks like a valid parcel name.
-     * Much more permissive than before – we now accept any alphanumeric
-     * text of 5+ characters that looks like a code/reference.
-     *
-     * Accepts:
-     *  - Exactly 14 chars (española Referencia Catastral)
-     *  - Codes with hyphens: FR-3252, FB-6674
-     *  - Codes with slashes or underscores
-     *  - Any sequence that is mostly numbers/letters (land registry style)
-     *  - Known keyword prefixes
-     */
-    const isValidParcelText = (str) => {
-        if (!str || str.length < 2) return false;
-        // Strip whitespace already done, but just in case
-        const s = str.replace(/\s/g, '');
 
-        // Explicit keyword prefixes always valid
-        if (/^(FINCA|PARCELA|FR[-_]|FB[-_]|REF|RECINTO|_MOD)/i.test(s)) return true;
-
-        // Referencia Catastral española: 14 alphanumeric characters
-        if (/^[A-Z0-9]{14}$/i.test(s)) return true;
-
-        // eCadastro code patterns seen in image: like "0022048-0VESLHCC"
-        // Pattern: digits + dash + digits + letters
-        if (/^\d{4,}-\d+[A-Z]+$/i.test(s)) return true;
-
-        // More general: 7+ chars, contains at least one digit and one letter
-        if (s.length >= 7 && /\d/.test(s) && /[A-Z]/i.test(s)) return true;
-
-        // Short codes like "FB-6674" or "FR-3252"
-        if (/^[A-Z]{1,4}[-_]\d{3,}$/i.test(s)) return true;
-
-        return false;
-    };
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // 1. Collect all text entities (TEXT, MTEXT)
-    // ─────────────────────────────────────────────────────────────────────────
-    dxf.entities.forEach(entity => {
-        if (entity.type !== "TEXT" && entity.type !== "MTEXT") return;
-
-        const rawText = entity.text || entity.string || '';
-        const cleaned = cleanMText(rawText).trim();
-        if (!cleaned) return;
-
-        const probes = textProbePoints(entity);
-        if (probes.length === 0) return;
-
-        texts.push({
-            text: cleaned,
-            probes,                          // multiple candidate points
-            rotation: entity.rotation || 0,
-            height: entity.textHeight || entity.height || 1,
-            isValid: isValidParcelText(cleaned)
-        });
-    });
-
-    console.log(`[dxfParser] Found ${texts.length} text entities`);
-    texts.forEach(t => console.log(`  · "${t.text}" | valid=${t.isValid} | probes=${t.probes.length} | rot=${t.rotation}°`));
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // Helper: find the best text for a polygon ring
-    // Strategy (in priority order):
-    //   1. Valid text whose ANY probe point is inside the polygon
-    //   2. Valid text closest to the centroid (within a max radius)
-    //   3. Any text (not just "valid") whose probe is inside the polygon
-    //   4. Auto-generated name
-    // ─────────────────────────────────────────────────────────────────────────
-    const findBestText = (coords) => {
-        const bbox = getBBox(coords);
-        const bboxMargin = Math.max(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY) * 0.1;
-        const centroid = polygonCentroid(coords);
-
-        // Candidate texts near this polygon (bbox pre-filter)
-        const nearby = texts.filter(t =>
-            t.probes.some(p => pointInBBox(p, bbox, bboxMargin))
-        );
-
-        // 1. Valid texts with probe inside polygon
-        const insideValid = nearby.filter(t =>
-            t.isValid && t.probes.some(p => isPointInPolygon(p, coords))
-        );
-        if (insideValid.length > 0) {
-            // Pick closest to centroid among valid inside ones
-            insideValid.sort((a, b) => {
-                const da = Math.min(...a.probes.map(p => dist(p, centroid)));
-                const db = Math.min(...b.probes.map(p => dist(p, centroid)));
-                return da - db;
-            });
-            return insideValid[0].text;
-        }
-
-        // 2. Valid texts NOT inside polygon but very close (centroid distance)
-        // Handles edge case where text overhangs the boundary or is slightly outside
-        const polySize = Math.max(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY);
-        const proximityThreshold = polySize * 0.35; // 35% of polygon size
-
-        const closeValid = nearby.filter(t => {
-            const dmin = Math.min(...t.probes.map(p => dist(p, centroid)));
-            return t.isValid && dmin < proximityThreshold;
-        });
-        if (closeValid.length > 0) {
-            closeValid.sort((a, b) => {
-                const da = Math.min(...a.probes.map(p => dist(p, centroid)));
-                const db = Math.min(...b.probes.map(p => dist(p, centroid)));
-                return da - db;
-            });
-            return closeValid[0].text;
-        }
-
-        // 3. Any text (even "non-valid" by our heuristic) whose probe is inside
-        const insideAny = nearby.filter(t =>
-            t.probes.some(p => isPointInPolygon(p, coords))
-        );
-        if (insideAny.length > 0) {
-            // Prefer longer texts (more likely to be a real reference)
-            insideAny.sort((a, b) => b.text.length - a.text.length);
-            return insideAny[0].text;
-        }
-
-        return null;
-    };
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // 2. Process Polylines (LWPOLYLINE and POLYLINE)
-    // ─────────────────────────────────────────────────────────────────────────
-    dxf.entities.forEach(entity => {
-        if (entity.type !== "LWPOLYLINE" && entity.type !== "POLYLINE") return;
-        if (!entity.vertices || entity.vertices.length < 3) return;
-
+    const parcels = [];
+    const seen = new Set();
+    for (const entity of dxf.entities) {
+        if (!['LWPOLYLINE', 'POLYLINE'].includes(entity.type) || entity.vertices?.length < 3 || !entity.vertices) continue;
         let coords = entity.vertices.map(v => [v.x, v.y]);
-
-        // Force closing the ring if needed
-        if (!isClosedRing(coords)) {
-            coords = closeRing(coords);
-        }
-
-        const name = findBestText(coords) || (() => {
-            const n = generateAutoName(autoIndex++);
-            return n;
-        })();
-
-        const area = calculatePolygonArea(coords);
-        const geometryCoords = transformToWGS84(coords, epsgCode);
-
+        if (!isClosedRing(coords)) coords = closeRing(coords);
+        // Deduplicate only identical rings, independent of start vertex/direction.
+        const vertices = coords.slice(0, coords[0][0] === coords.at(-1)[0] && coords[0][1] === coords.at(-1)[1] ? -1 : undefined);
+        const keys = vertices.map(v => JSON.stringify(v));
+        const first = keys.reduce((best, key, i) => key < keys[best] ? i : best, 0);
+        const forward = keys.map((_, i) => keys[(first + i) % keys.length]).join('|');
+        const reverse = keys.map((_, i) => keys[(first - i + keys.length) % keys.length]).join('|');
+        const key = forward < reverse ? forward : reverse;
+        if (seen.has(key)) continue;
+        seen.add(key);
         parcels.push({
-            id: `dxf-${file.name}-${parcels.length}`,
-            name: name.replace(/\s+/g, ''),
-            area: area,
-            filename: file.name,
-            huso: epsgCode,
-            originalCoords: [coords],
-            geometry: {
-                type: "Polygon",
-                coordinates: [geometryCoords]
-            }
+            id: `dxf-${file.name}-${parcels.length}`, name: '',
+            area: calculatePolygonArea(coords), filename: file.name, huso: husoSelection,
+            originalCoords: [coords], sourceEntity: entity.handle, sourceLayer: entity.layer,
+            geometry: {type: 'Polygon', coordinates: [transformToWGS84(coords, husoSelection)]}
         });
-    });
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // 3. Filter exact duplicates (same area and same start vertex)
-    // ─────────────────────────────────────────────────────────────────────────
-    const uniqueParcels = [];
-    parcels.forEach(p => {
-        let isDuplicate = false;
-        for (const u of uniqueParcels) {
-            if (Math.abs(p.area - u.area) < 0.1) {
-                const ringA = p.originalCoords[0];
-                const ringB = u.originalCoords[0];
-                if (ringA.length === ringB.length) {
-                    const diffX = Math.abs(ringA[0][0] - ringB[0][0]);
-                    const diffY = Math.abs(ringA[0][1] - ringB[0][1]);
-                    if (diffX < 0.05 && diffY < 0.05) {
-                        isDuplicate = true;
-                        break;
-                    }
-                }
-            }
+    }
+    const shapes = parcels.map(p => polygon(p.originalCoords.map(r => {
+        const last = r.at(-1);
+        return r[0][0] === last[0] && r[0][1] === last[1] ? r : [...r, r[0]];
+    })));
+    const candidates = parcels.map(() => []);
+    for (const entity of dxf.entities) {
+        if (!['TEXT', 'MTEXT'].includes(entity.type)) continue;
+        const text = cleanMText(entity.text || entity.string || '');
+        if (!text) continue;
+        // dxf-parser exposes DXF group 11 as endPoint, not alignmentPoint.
+        // Justified TEXT uses that point; aligned/fit TEXT uses both endpoints.
+        let anchor = entity.position || entity.startPoint;
+        if (entity.type === 'TEXT' && (entity.halign || entity.valign) && entity.endPoint) {
+            anchor = [3, 5].includes(entity.halign) && entity.startPoint
+                ? {x: (entity.startPoint.x + entity.endPoint.x) / 2, y: (entity.startPoint.y + entity.endPoint.y) / 2}
+                : entity.endPoint;
         }
-        if (!isDuplicate) {
-            uniqueParcels.push(p);
+        if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) continue;
+        const xy = [anchor.x, anchor.y];
+        const owners = shapes.map((shape, i) => ({shape, i}))
+            .filter(({shape}) => booleanPointInPolygon(point(xy), shape, {ignoreBoundary: true}))
+            .sort((a, b) => parcels[a.i].area - parcels[b.i].area);
+        // Never borrow text from a neighbour. Nested outlines assign it to the
+        // smallest containing polygon; an equally ambiguous overlap stays unnamed.
+        if (!owners.length || (owners.length > 1 && Math.abs(parcels[owners[0].i].area - parcels[owners[1].i].area) < 1e-8)) continue;
+        const owner = owners[0];
+        const center = centroid(owner.shape).geometry.coordinates;
+        candidates[owner.i].push({text, xy, handle: entity.handle, distance: Math.hypot(xy[0]-center[0], xy[1]-center[1])});
+    }
+    const used = new Set();
+    parcels.forEach((parcel, i) => {
+        candidates[i].sort((a,b) => a.distance-b.distance || a.text.localeCompare(b.text));
+        const selected = candidates[i][0];
+        if (selected) {
+            parcel.name = selected.text;
+            parcel.labelPosition = transformToWGS84([selected.xy], husoSelection)[0];
+            parcel.sourceTextEntity = selected.handle;
+            used.add(parcel.name.toLowerCase());
         }
     });
-
-    console.log(`[dxfParser] Result: ${uniqueParcels.length} unique parcels`);
-    uniqueParcels.forEach(p => console.log(`  · "${p.name}" | area=${p.area.toFixed(2)}m²`));
-
-    return uniqueParcels;
+    let autoIndex = 0;
+    for (const parcel of parcels) {
+        if (parcel.name) continue;
+        let name;
+        do { const i = autoIndex++; name = `${Math.floor(i / 26) + 1}${String.fromCharCode(97 + i % 26)}`; }
+        while (used.has(name.toLowerCase()));
+        parcel.name = name;
+        used.add(name.toLowerCase());
+    }
+    return parcels;
 };

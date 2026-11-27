@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schema targetNamespace="http://www.opengis.net/gml/3.2" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified" version="3.2.2">
+	<annotation>
+		<appinfo source="urn:x-ogc:specification:gml:schema-xsd:gml:3.2.2">gml.xsd</appinfo>
+		<documentation>
+			GML is an OGC Standard.
+			Copyright (c) 2007, 2010, 2016, 2018 Open Geospatial Consortium.
+			To obtain additional rights of use, visit http://www.opengeospatial.org/legal/ .
+		</documentation>
+	</annotation>
+	<!-- ====================================================================== -->
+	<include schemaLocation="6b12a35385340ee24a076fc0.xsd"/>
+	<include schemaLocation="06c873635da5de586634db54.xsd"/>
+	<include schemaLocation="6925fa70672b5497e8cea10d.xsd"/>
+	<include schemaLocation="31dd84fd602541cedd8145eb.xsd"/>
+	<include schemaLocation="bb488a4956f49f8056a13909.xsd"/>
+	<include schemaLocation="cf24235e7edecd69517b5eb2.xsd"/>
+	<include schemaLocation="4dfe7d362d9b4ed95b170af0.xsd"/>
+	<!-- ====================================================================== -->
+</schema>

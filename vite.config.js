@@ -1,10 +1,24 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { createWorkspace } from './server/workspace.mjs'
+import { resolve } from 'node:path'
+import { imageryMiddleware } from './server/imagery.mjs'
+
+const localWorkspace = () => {
+  const attach = server => {
+    server.middlewares.use(imageryMiddleware);
+    const workspace = createWorkspace({ filename: resolve('data/workspace.sqlite') });
+    server.middlewares.use(workspace.middleware);
+    server.httpServer?.once('close', () => workspace.close());
+  };
+  return { name: 'local-workspace', configureServer: attach, configurePreviewServer: attach };
+};
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), localWorkspace()],
   server: {
+    host: '127.0.0.1',
     proxy: {
       '/catastro': {
         target: 'https://ovc.catastro.meh.es',

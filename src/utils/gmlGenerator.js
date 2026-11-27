@@ -1,4 +1,6 @@
 import { calculateCentroid } from './geoUtils.js';
+import { escapeXml } from './xml.js';
+import { parcelIdentity } from './ivgaOperations.js';
 
 export const generateGMLv4 = (parcels, defaultHuso) => {
   if (!parcels || parcels.length === 0) return null;
@@ -20,17 +22,19 @@ export const generateGMLv4 = (parcels, defaultHuso) => {
 
   parcels.forEach((parcel, index) => {
     // If parcel was loaded from GML without a specific HUSO or DXF, use the selected one
-    const huso = parcel.huso || defaultHuso;
+    const huso = String(parcel.huso || defaultHuso || '').replace(/^EPSG:/, '');
+    if (!/^\d{4,6}$/.test(huso)) throw new Error('Selecciona un sistema de referencia válido antes de exportar.');
     const srsName = `http://www.opengis.net/def/crs/EPSG/0/${huso}`;
     const srsPointUri = `http://www.opengis.net/def/crs/EPSG/0/${huso}`;
 
 
     // Clean parcel name for IDs
-    const safeName = parcel.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeName = `${String(parcel.name || 'parcela').replace(/[^a-zA-Z0-9_-]/g, '_')}_${index + 1}`;
+    const identity = parcelIdentity(parcel);
+    const xmlName = escapeXml(identity.localId);
     
     // Choose namespace based on name length (14 chars = Cadastral Reference)
-    const isCadastralRef = parcel.name.length === 14;
-    const namespace = isCadastralRef ? "ES.SDGC.CP" : "ES.LOCAL.CP";
+    const namespace = escapeXml(identity.namespace);
     const parcelId = `${namespace}.${safeName}`;
     const surfaceId = `Surface_${safeName}`;
 
@@ -98,12 +102,12 @@ export const generateGMLv4 = (parcels, defaultHuso) => {
       </cp:geometry>
       <cp:inspireId>
         <Identifier xmlns="http://inspire.ec.europa.eu/schemas/base/3.3">
-          <localId>${parcel.name}</localId>
+          <localId>${xmlName}</localId>
           <namespace>${namespace}</namespace>
         </Identifier>
       </cp:inspireId>
-      <cp:label>${parcel.name}</cp:label>
-      <cp:nationalCadastralReference>${parcel.name}</cp:nationalCadastralReference>
+      <cp:label>${xmlName}</cp:label>
+      <cp:nationalCadastralReference>${xmlName}</cp:nationalCadastralReference>
       <cp:referencePoint>
         <gml:Point gml:id="ReferencePoint_${parcelId}" srsName="${srsPointUri}">
           <gml:pos>${centroid[0].toFixed(2)} ${centroid[1].toFixed(2)}</gml:pos>
